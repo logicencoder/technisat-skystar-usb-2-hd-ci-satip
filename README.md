@@ -34,7 +34,18 @@ Ubuntu driver patch + **minisatip Sat>IP server** for **FTA** channels.
 
 ---
 
-## What this is
+## Tech stack
+
+| Layer | Technologies |
+|-------|--------------|
+| Driver | Out-of-tree `stb0899.ko` kernel module — DVB-S2 lock, signal scale, SNR calibration patches |
+| Sat>IP server | minisatip — RTSP port 8554, web UI 8080 |
+| Host | Ubuntu 24.04 LTS, kernel 6.8 (tested); Windows clients consume via Sat>IP |
+| Clients | DVBViewer, TransEdit, VLC, ffprobe |
+
+---
+
+## Card, patch, and Sat>IP server
 
 | Part | What |
 |------|------|
