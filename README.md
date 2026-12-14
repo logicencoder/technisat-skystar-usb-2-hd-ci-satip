@@ -151,3 +151,5 @@ Run: sudo bash scripts/install-new-server.sh && sudo reboot
 Then: ./scripts/start-minisatip.sh
 FTA Sat>IP only — no CAM/codes. FORBIDDEN: modprobe -r loops, TBS media in updates/extra/
 ```
+
+Ubuntu 26.04, kernel 7.0.0-48-generic: local DVB-S2 lock and TS capture verified. See [Kernel 7.0 verification and patch-only procedure](KERNEL-7-VERIFICATION.md).
