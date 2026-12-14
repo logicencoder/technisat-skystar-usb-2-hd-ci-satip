@@ -71,3 +71,5 @@ sudo reboot
 DiSEqC switch and dish wiring are **per installation**. See [SATIP-CLIENT-SETTINGS.md](SATIP-CLIENT-SETTINGS.md) — server does not map satellites; client sends `src=` / DiSEqC port.
 
 Test transponder used in docs: **Astra 23.5°E — 12344 H 29900 DVB-S2** (CT24 FTA).
+
+Ubuntu 26.04, kernel 7.0.0-48-generic: local DVB-S2 lock and TS capture verified. See [Kernel 7.0 verification and patch-only procedure](KERNEL-7-VERIFICATION.md).

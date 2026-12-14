@@ -94,3 +94,6 @@ Full story: [PROBLEM-AND-SOLUTION.md](PROBLEM-AND-SOLUTION.md)
 ## Repo
 
 https://github.com/logicencoder/technisat-skystar-usb-2-hd-ci-satip
+
+
+See [kernel 7.0 verification and patch-only procedure](KERNEL-7-VERIFICATION.md).
