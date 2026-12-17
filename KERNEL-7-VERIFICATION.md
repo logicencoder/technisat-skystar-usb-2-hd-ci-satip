@@ -25,3 +25,11 @@ Live verification: fixed input 2, Astra 23.5E, 12344 MHz H, DVB-S2/8PSK,
 Discover service IDs from the received PAT/SDT. CT24 HD had ID 8003 on this
 capture, while an external listing yielded an unusable ID for this setup.
 Inputs 3 and 4 and long-duration stability were not verified.
+
+## Why the running driver must not be unloaded
+
+After the tuner was replugged twice, `lsmod` showed the use count -1 for stb0899
+and stb6100: `dvb_attach` takes no reference here, but detaching drops one.
+`rmmod` then reaches `BUG_ON(ret < 0)` in `try_release_module_ref`. Put the new
+file in place, run `depmod` and reboot. `scripts/install-patch-only.sh` does the
+first two steps.

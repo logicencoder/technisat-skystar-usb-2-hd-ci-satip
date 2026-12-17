@@ -1589,7 +1589,7 @@ static struct dvb_frontend_ops stb0899_ops = {
 		.name			= "STB0899 Multistandard",
 		.frequency_min_hz	=  950 * MHz,
 		.frequency_max_hz	= 2150 * MHz,
-		.symbol_rate_min	=  5000000,
+		.symbol_rate_min	=  1000000, /* Patch 4: the search takes 1..45 Msym/s */
 		.symbol_rate_max	= 45000000,
 
 		.caps			= FE_CAN_INVERSION_AUTO	|
