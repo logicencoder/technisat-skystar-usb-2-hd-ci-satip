@@ -5,7 +5,7 @@
 Source: [`stb0899-module/`](stb0899-module/) — built by `scripts/install-skystar-driver.sh`  
 Install path: `/lib/modules/$(uname -r)/updates/skystar/stb0899.ko`
 
-This is **not** the stock Ubuntu kernel driver. The repo ships **one out-of-tree module** with **three fixes** applied on top of the community DVB-S2 patch.
+This is **not** the stock Ubuntu kernel driver. The repo ships **one out-of-tree module** with **three tested fixes** and one that waits for its test (Patch 4), applied on top of the community DVB-S2 patch.
 
 ---
 
@@ -66,6 +66,20 @@ strings /lib/modules/$(uname -r)/updates/skystar/stb0899.ko | grep stb0899_calib
 
 ---
 
+## Patch 4 — Symbol rates from 1000 ksym/s (built, not yet tested on the card)
+
+| | |
+|--|--|
+| **Problem** | The driver announces 5–45 Msym/s, so `dvb_core` refuses every transponder below 5000 ksym/s before the chip is asked |
+| **Fix** | `.symbol_rate_min = 1000000` in `stb0899_drv.c`. `stb0899_search()` already accepts 1–45 Msym/s and has its own clock setting up to 5 Msym/s |
+| **Tested** | ⏳ Compiles for 7.0.0-48-generic. Whether the chip locks at these rates is not proven yet |
+
+Known risk: the search is 10 MHz wide, so a neighbouring transponder may be caught instead of a narrow one.
+
+Test: scan Astra 23.5°E, where 22 transponders were refused before, and compare the result with the transponder list.
+
+---
+
 ## Install / reinstall
 
 ```bash
@@ -73,6 +87,8 @@ sudo bash scripts/install-skystar-driver.sh
 sudo reboot
 ./scripts/start-minisatip.sh
 ```
+
+Driver only, without minisatip, udev or TBS changes: `bash scripts/install-patch-only.sh` (`--restore` puts the previous driver back), then reboot.
 
 After kernel update — run the same (`install-skystar-driver.sh` rebuilds from `stb0899-module/`).
 
