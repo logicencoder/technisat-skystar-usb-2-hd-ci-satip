@@ -27,6 +27,10 @@
 static unsigned int verbose = 0;//1;
 module_param(verbose, int, 0644);
 
+/* What the last search did, readable without root: /sys/module/stb0899/parameters/last_search */
+static char last_search[160] = "none";
+module_param_string(last_search, last_search, sizeof(last_search), 0444);
+
 /* C/N in dB/10, NIRM/NIRL */
 static const struct stb0899_tab stb0899_cn_tab[] = {
 	{ 200,	2600 },
@@ -1432,7 +1436,7 @@ static void stb0899_set_iterations(struct stb0899_state *state)
 	stb0899_write_s2reg(state, STB0899_S2FEC, STB0899_BASE_MAX_ITER, STB0899_OFF0_MAX_ITER, reg);
 }
 
-static enum dvbfe_search stb0899_search(struct dvb_frontend *fe)
+static enum dvbfe_search stb0899_do_search(struct dvb_frontend *fe)
 {
 	struct stb0899_state *state = fe->demodulator_priv;
 	struct stb0899_params *i_params = &state->params;
@@ -1570,6 +1574,23 @@ static enum dvbfe_search stb0899_search(struct dvb_frontend *fe)
 	return DVBFE_ALGO_SEARCH_ERROR;
 }
 
+static enum dvbfe_search stb0899_search(struct dvb_frontend *fe)
+{
+	struct stb0899_state *state = fe->demodulator_priv;
+	struct stb0899_internal *internal = &state->internal;
+	unsigned long start = jiffies;
+	enum dvbfe_search result = stb0899_do_search(fe);
+
+	kernel_param_lock(THIS_MODULE);
+	scnprintf(last_search, sizeof(last_search),
+		  "system=%d srate=%u ms=%u result=%d status=%d dmd_status=0x%x dmd_stat2=0x%x inversion=%d",
+		  state->delsys, state->params.srate, jiffies_to_msecs(jiffies - start), result,
+		  internal->status, internal->seen_dmd_status, internal->seen_dmd_stat2, internal->inversion);
+	kernel_param_unlock(THIS_MODULE);
+
+	return result;
+}
+
 static int stb0899_get_frontend(struct dvb_frontend *fe,
 				struct dtv_frontend_properties *p)
 {
@@ -1659,6 +1680,7 @@ error:
 }
 EXPORT_SYMBOL_GPL(stb0899_attach);
 MODULE_PARM_DESC(verbose, "Set Verbosity level");
+MODULE_PARM_DESC(last_search, "What the last search did (read only)");
 MODULE_AUTHOR("Manu Abraham");
 MODULE_DESCRIPTION("STB0899 Multi-Std frontend (SkyStar: DVB-S2 + signal scale + SNR +6dB)");
 MODULE_LICENSE("GPL");
