@@ -5,7 +5,7 @@
 Source: [`stb0899-module/`](stb0899-module/) — built by `scripts/install-skystar-driver.sh`  
 Install path: `/lib/modules/$(uname -r)/updates/skystar/stb0899.ko`
 
-This is **not** the stock Ubuntu kernel driver. The repo ships **one out-of-tree module** with **three tested fixes** and two that wait for their test (Patches 4 and 5), applied on top of the community DVB-S2 patch.
+This is **not** the stock Ubuntu kernel driver. The repo ships **one out-of-tree module** with **three tested fixes** and three newer ones (Patches 4 to 6, see the state of each), applied on top of the community DVB-S2 patch.
 
 ---
 
@@ -90,6 +90,20 @@ Test: scan Astra 23.5°E, where 22 transponders were refused before, and compare
 | **Tested** | Kernel 7.0.0-48-generic, `scripts/test-first-tuning.sh`: 5 of 12 good before, 17 of 24 with it, later that day 32 of 32. Kept. A miss still happens, so the hypothesis is not proven |
 
 Test: `scripts/test-first-tuning.sh LE-DVBS-BINARY 12`. If it is not clearly better than 5 of 12, the change is removed again.
+
+---
+
+## Patch 6 — Search limits in real time (built 2026-12-17, waits for installation)
+
+| | |
+|--|--|
+| **Problem** | A DVB-S2 search without a signal holds the tuner far longer than the limits in the code. The loops count 10 ms a round; a round takes about 43 ms, because every register is read over USB. `dvb_core` holds the frontend lock meanwhile, so nothing else can be tuned |
+| **Measured before** | `scripts/search-time.py dead`, LNB without power: 1500 ksym/s 43.3 s, 2915 22.0 s, 7500 13.6 s, 12000 5.1 s, 27500 2.1 s; DVB-S 1500 22.2 s, 2915 7.1 s. Linear in the number of rounds. After a false lock the retries can add more than a minute |
+| **Fix** | `stb0899_dvbs2_get_dmd_status()`, `stb0899_dvbs2_get_fec_status()` and `stb0899_check_data()` compare with `jiffies`. At least 750 ms for the demodulator and 200 ms for the FEC, which is what fast transponders really had |
+| **Are the limits long enough?** | 13E 11051.3 H, 4938 ksym/s, asked for up to 4.8 MHz beside the carrier: 37 of 42 searches locked, all 37 within 2.3 s, of which 0.9 s is setting up. The limit is 2.5 s for each spectrum inversion |
+| **Test** | `scripts/search-time.py dead --limit` (fails with the old driver), `scripts/search-time.py lock 4 11051.3 H S2 4938 6,4,2,0,-2,-4 2` |
+
+`/sys/module/stb0899/parameters/last_search` says what the last search did: time, result, the lock bits that were seen.
 
 ---
 

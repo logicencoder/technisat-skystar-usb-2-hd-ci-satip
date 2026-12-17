@@ -192,6 +192,9 @@ struct stb0899_internal {
 	enum stb0899_frame	frame_length;
 	u8			v_status;		/* VSTATUS				*/
 	u8			err_ctrl;		/* ERRCTRLn				*/
+
+	u32			seen_dmd_status;	/* All bits seen during the last search	*/
+	u32			seen_dmd_stat2;
 };
 
 struct stb0899_state {

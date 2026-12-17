@@ -8,6 +8,7 @@
 */
 
 #include <linux/bitops.h>
+#include <linux/jiffies.h>
 #include "stb0899_drv.h"
 #include "stb0899_priv.h"
 #include "stb0899_reg.h"
@@ -324,7 +325,9 @@ static enum stb0899_status stb0899_check_data(struct stb0899_state *state)
 	struct stb0899_internal *internal = &state->internal;
 	struct stb0899_params *params = &state->params;
 
-	int lock = 0, index = 0, dataTime = 500, loop;
+	int lock = 0, dataTime = 500, loop;
+	unsigned long deadline;
+	bool expired;
 	u8 reg;
 
 	internal->status = NODATA;
@@ -351,15 +354,16 @@ static enum stb0899_status stb0899_check_data(struct stb0899_state *state)
 	stb0899_read_reg(state, STB0899_VSTATUS);
 
 	stb0899_write_reg(state, STB0899_DSTATUS2, 0x00); /* force search loop	*/
+	deadline = jiffies + msecs_to_jiffies(dataTime);
 	while (1) {
+		expired = time_after(jiffies, deadline);
 		/* WARNING! VIT LOCKED has to be tested before VIT_END_LOOOP	*/
 		reg = stb0899_read_reg(state, STB0899_VSTATUS);
 		lock = STB0899_GETFIELD(VSTATUS_LOCKEDVIT, reg);
 		loop = STB0899_GETFIELD(VSTATUS_END_LOOPVIT, reg);
 
-		if (lock || loop || (index > dataTime))
+		if (lock || loop || expired)
 			break;
-		index++;
 	}
 
 	if (lock) {	/* DATA LOCK indicator	*/
@@ -1083,25 +1087,30 @@ static void stb0899_dvbs2_reacquire(struct stb0899_state *state)
  */
 static enum stb0899_status stb0899_dvbs2_get_dmd_status(struct stb0899_state *state, int timeout)
 {
-	int time = -10, lock = 0, uwp, csm;
+	/* Real time: one round of this loop takes about 43 ms on a USB device, not the 10 ms of its msleep() */
+	unsigned long deadline = jiffies + msecs_to_jiffies(timeout);
+	int lock = 0, uwp, csm;
+	bool expired;
 	u32 reg;
 
 	do {
+		expired = time_after(jiffies, deadline);
 		reg = STB0899_READ_S2REG(STB0899_S2DEMOD, DMD_STATUS);
+		state->internal.seen_dmd_status |= reg;
 		dprintk(state->verbose, FE_DEBUG, 1, "DMD_STATUS=[0x%02x]", reg);
 		if (STB0899_GETFIELD(IF_AGC_LOCK, reg))
 			dprintk(state->verbose, FE_DEBUG, 1, "------------->IF AGC LOCKED !");
 		reg = STB0899_READ_S2REG(STB0899_S2DEMOD, DMD_STAT2);
+		state->internal.seen_dmd_stat2 |= reg;
 		dprintk(state->verbose, FE_DEBUG, 1, "----------->DMD STAT2=[0x%02x]", reg);
 		uwp = STB0899_GETFIELD(UWP_LOCK, reg);
 		csm = STB0899_GETFIELD(CSM_LOCK, reg);
 		if (uwp && csm)
 			lock = 1;
 
-		time += 10;
 		msleep(10);
 
-	} while ((!lock) && (time <= timeout));
+	} while (!lock && !expired);
 
 	if (lock) {
 		dprintk(state->verbose, FE_DEBUG, 1, "----------------> DVB-S2 LOCK !");
@@ -1112,38 +1121,24 @@ static enum stb0899_status stb0899_dvbs2_get_dmd_status(struct stb0899_state *st
 }
 
 /*
- * stb0899_dvbs2_get_data_lock
- * get FEC status
- */
-static int stb0899_dvbs2_get_data_lock(struct stb0899_state *state, int timeout)
-{
-	int time = 0, lock = 0;
-	u8 reg;
-
-	while ((!lock) && (time < timeout)) {
-		reg = stb0899_read_reg(state, STB0899_CFGPDELSTATUS1);
-		dprintk(state->verbose, FE_DEBUG, 1, "---------> CFGPDELSTATUS=[0x%02x]", reg);
-		lock = STB0899_GETFIELD(CFGPDELSTATUS_LOCK, reg);
-		time++;
-	}
-
-	return lock;
-}
-
-/*
  * stb0899_dvbs2_get_fec_status
  * get DVB-S2 FEC LOCK status
  */
 static enum stb0899_status stb0899_dvbs2_get_fec_status(struct stb0899_state *state, int timeout)
 {
-	int time = 0, Locked;
+	unsigned long deadline = jiffies + msecs_to_jiffies(timeout);
+	bool expired;
+	int Locked;
+	u8 reg;
 
 	do {
-		Locked = stb0899_dvbs2_get_data_lock(state, 1);
-		time++;
+		expired = time_after(jiffies, deadline);
+		reg = stb0899_read_reg(state, STB0899_CFGPDELSTATUS1);
+		dprintk(state->verbose, FE_DEBUG, 1, "---------> CFGPDELSTATUS=[0x%02x]", reg);
+		Locked = STB0899_GETFIELD(CFGPDELSTATUS_LOCK, reg);
 		msleep(1);
 
-	} while ((!Locked) && (time < timeout));
+	} while (!Locked && !expired);
 
 	if (Locked) {
 		dprintk(state->verbose, FE_DEBUG, 1, "---------->DVB-S2 FEC LOCK !");
@@ -1330,6 +1325,14 @@ enum stb0899_status stb0899_dvbs2_algo(struct stb0899_state *state)
 		searchTime	= 150;	/* 150 ms max time to lock UWP and CSM, SYMB > 25Mbs		*/
 		FecLockTime	= 20;	/* 20 ms max time to lock FEC, 20Mbs< SYMB <= 25Mbs		*/
 	}
+	/*
+	 * The loops used to count rounds instead of time and so waited four to ten times longer.
+	 * Fast transponders keep the time they really had.
+	 */
+	searchTime	= max(searchTime, 750);
+	FecLockTime	= max(FecLockTime, 200);
+	internal->seen_dmd_status = 0;
+	internal->seen_dmd_stat2 = 0;
 
 	/* Maintain Stream Merger in reset during acquisition	*/
 	reg = stb0899_read_reg(state, STB0899_TSTRES);
