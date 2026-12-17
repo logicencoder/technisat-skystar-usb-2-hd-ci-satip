@@ -1352,7 +1352,12 @@ static void stb0899_set_delivery(struct stb0899_state *state)
 		stb0899_write_reg(state, STB0899_RSLLC, 0x40);
 		stb0899_write_reg(state, STB0899_TSLPL, 0x02);
 
+		/* Reset the LDPC decoder before every DVB-S2 search, not only
+		 * when coming from DVB-S, which leaves it in reset.
+		 */
 		reg = stb0899_read_reg(state, STB0899_TSTRES);
+		STB0899_SETFIELD_VAL(FRESLDPC, reg, 1);
+		stb0899_write_reg(state, STB0899_TSTRES, reg);
 		STB0899_SETFIELD_VAL(FRESLDPC, reg, 0);
 		stb0899_write_reg(state, STB0899_TSTRES, reg);
 

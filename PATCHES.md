@@ -5,7 +5,7 @@
 Source: [`stb0899-module/`](stb0899-module/) — built by `scripts/install-skystar-driver.sh`  
 Install path: `/lib/modules/$(uname -r)/updates/skystar/stb0899.ko`
 
-This is **not** the stock Ubuntu kernel driver. The repo ships **one out-of-tree module** with **three tested fixes** and one that waits for its test (Patch 4), applied on top of the community DVB-S2 patch.
+This is **not** the stock Ubuntu kernel driver. The repo ships **one out-of-tree module** with **three tested fixes** and two that wait for their test (Patches 4 and 5), applied on top of the community DVB-S2 patch.
 
 ---
 
@@ -77,6 +77,19 @@ strings /lib/modules/$(uname -r)/updates/skystar/stb0899.ko | grep stb0899_calib
 Known risk: the search is 10 MHz wide, so a neighbouring transponder may be caught instead of a narrow one.
 
 Test: scan Astra 23.5°E, where 22 transponders were refused before, and compare the result with the transponder list.
+
+---
+
+## Patch 5 — Decoder reset before every DVB-S2 search (experiment, built, not yet tested on the card)
+
+| | |
+|--|--|
+| **Problem** | After a scan that ended on a DVB-S2 transponder without a lock, the next DVB-S2 station often does not lock at once: 5 of 12 rounds good, 6 recovered later, 1 not within 60 s |
+| **Hypothesis** | The LDPC decoder keeps a bad state. The driver resets it (`FRESLDPC`) only on the way to DVB-S, never between two DVB-S2 tunings. Not proven |
+| **Change** | `stb0899_set_delivery()` sets and clears `FRESLDPC` for every DVB-S2 search |
+| **Tested** | ⏳ Compiles for 7.0.0-48-generic |
+
+Test: `scripts/test-first-tuning.sh LE-DVBS-BINARY 12`. If it is not clearly better than 5 of 12, the change is removed again.
 
 ---
 
