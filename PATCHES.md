@@ -5,7 +5,7 @@
 Source: [`stb0899-module/`](stb0899-module/) — built by `scripts/install-skystar-driver.sh`  
 Install path: `/lib/modules/$(uname -r)/updates/skystar/stb0899.ko`
 
-This is **not** the stock Ubuntu kernel driver. The repo ships **one out-of-tree module** with **three tested fixes** and three newer ones (Patches 4 to 6, see the state of each), applied on top of the community DVB-S2 patch.
+This is **not** the stock Ubuntu kernel driver. The repo ships **one out-of-tree module** with **three tested fixes** and four newer ones (Patches 4 to 7, see the state of each), applied on top of the community DVB-S2 patch.
 
 ---
 
@@ -104,6 +104,17 @@ Test: `scripts/test-first-tuning.sh LE-DVBS-BINARY 12`. If it is not clearly bet
 | **Test** | `scripts/search-time.py dead --limit` (fails with the old driver), `scripts/search-time.py lock 4 11051.3 H S2 4938 6,4,2,0,-2,-4 2` |
 
 `/sys/module/stb0899/parameters/last_search` says what the last search did: time, result, the lock bits that were seen.
+
+---
+
+## Patch 7 — Timing loop gain below 5 Msym/s (experiment, built 2026-12-17, waits for installation)
+
+| | |
+|--|--|
+| **Problem** | 19.2E 11696.8 V, DVB-S2 QPSK 3/4, 2915 ksym/s (KingOfSat: 6 services) never locks, asked for from -1.2 to +2 MHz. The LNB is only 0.1 MHz off there |
+| **Hypothesis** | `stb0899_dvbs2_set_btr_loopbw()` uses whole Msym/s: 2915 counts as 2, so the loop gets KBTR1=4, KBTR0=1 instead of 6 and 2. Not proven |
+| **Change** | Exact symbol rate below 5 Msym/s. Faster transponders keep their values |
+| **Test** | `scripts/search-time.py lock 3 11696.8 V S2 2915 0 3`. If it still does not lock, the change is removed again |
 
 ---
 
