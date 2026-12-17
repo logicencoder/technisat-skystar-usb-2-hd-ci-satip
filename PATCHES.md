@@ -66,13 +66,13 @@ strings /lib/modules/$(uname -r)/updates/skystar/stb0899.ko | grep stb0899_calib
 
 ---
 
-## Patch 4 — Symbol rates from 1000 ksym/s (built, not yet tested on the card)
+## Patch 4 — Symbol rates from 1000 ksym/s (installed and tested 2026-12-17)
 
 | | |
 |--|--|
 | **Problem** | The driver announces 5–45 Msym/s, so `dvb_core` refuses every transponder below 5000 ksym/s before the chip is asked |
 | **Fix** | `.symbol_rate_min = 1000000` in `stb0899_drv.c`. `stb0899_search()` already accepts 1–45 Msym/s and has its own clock setting up to 5 Msym/s |
-| **Tested** | ⏳ Compiles for 7.0.0-48-generic. Whether the chip locks at these rates is not proven yet |
+| **Tested** | Kernel 7.0.0-48-generic: 13E 11051.3 H, DVB-S2, 4938 ksym/s locks and delivers a station in 3.6 s; 19.2E 11603.75 V, DVB-S, 2200 ksym/s locks. 19.2E 11696.8 V, DVB-S2, 2915 ksym/s does not lock in 60 s. The narrow ones on 23.5E do not lock; KingOfSat lists no stations there |
 
 Known risk: the search is 10 MHz wide, so a neighbouring transponder may be caught instead of a narrow one.
 
@@ -80,14 +80,14 @@ Test: scan Astra 23.5°E, where 22 transponders were refused before, and compare
 
 ---
 
-## Patch 5 — Decoder reset before every DVB-S2 search (experiment, built, not yet tested on the card)
+## Patch 5 — Decoder reset before every DVB-S2 search (experiment, installed and tested 2026-12-17)
 
 | | |
 |--|--|
 | **Problem** | After a scan that ended on a DVB-S2 transponder without a lock, the next DVB-S2 station often does not lock at once: 5 of 12 rounds good, 6 recovered later, 1 not within 60 s |
 | **Hypothesis** | The LDPC decoder keeps a bad state. The driver resets it (`FRESLDPC`) only on the way to DVB-S, never between two DVB-S2 tunings. Not proven |
 | **Change** | `stb0899_set_delivery()` sets and clears `FRESLDPC` for every DVB-S2 search |
-| **Tested** | ⏳ Compiles for 7.0.0-48-generic |
+| **Tested** | Kernel 7.0.0-48-generic, `scripts/test-first-tuning.sh`: 5 of 12 good before, 17 of 24 with it, later that day 32 of 32. Kept. A miss still happens, so the hypothesis is not proven |
 
 Test: `scripts/test-first-tuning.sh LE-DVBS-BINARY 12`. If it is not clearly better than 5 of 12, the change is removed again.
 
