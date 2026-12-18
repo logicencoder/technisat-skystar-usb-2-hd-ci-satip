@@ -50,7 +50,7 @@ Ubuntu driver patch + **minisatip Sat>IP server** for **FTA** channels.
 | Part | What |
 |------|------|
 | **Card** | TechniSat SkyStar USB 2 HD CI (`14f7:0001`) |
-| **Fix** | Patched `stb0899.ko` — **DVB-S2 lock** + **signal scale** + **SNR +6 dB calibration** ([PATCHES.md](PATCHES.md)) |
+| **Fix** | Patched `stb0899.ko` — **DVB-S2 lock** + **signal scale** + **SNR calibration (+10.08 dB, measured) + DVBv5 dB/dBm statistics** ([PATCHES.md](PATCHES.md)) |
 | **Sat>IP server** | minisatip — port **8554**, web **8080** |
 | **Channels** | **FTA only** |
 

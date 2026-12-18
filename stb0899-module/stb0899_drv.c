@@ -31,7 +31,14 @@ module_param(verbose, int, 0644);
 static char last_search[160] = "none";
 module_param_string(last_search, last_search, sizeof(last_search), 0444);
 
+/*
+ * DVB-S2: dB/100 added to 10*log10(quant^2/est), see stb0899_calibrate_s2_cn_db100().
+ * Median of 15 transponders against a Vu+ box (sigma 1.1 dB, worst 2.5 dB), 2026-12-18.
+ */
+#define STB0899_S2_CN_OFFSET_DB100	1008
+
 /* C/N in dB/10, NIRM/NIRL */
+
 static const struct stb0899_tab stb0899_cn_tab[] = {
 	{ 200,	2600 },
 	{ 190,	2700 },
@@ -940,129 +947,147 @@ static u16 stb0899_to_strength_scale(int dbm10)
 	return (u16)(((dbm10 + 750) * 65535) / 500);
 }
 
-/* Map C/N dB/10 to DVB API 0..65535 */
-static u16 stb0899_to_snr_scale(int cn_db10)
+/* Map C/N dB/100 to DVB API 0..65535: 0..20 dB */
+static u16 stb0899_to_snr_scale(int cn_db100)
 {
-	if (cn_db10 <= 0)
+	if (cn_db100 <= 0)
 		return 0;
-	if (cn_db10 >= 200)
+	if (cn_db100 >= 2000)
 		return 65535;
-	return (u16)((cn_db10 * 65535) / 200);
+	return (u16)((cn_db100 * 65535) / 2000);
 }
 
 /*
- * STB0899 DVB-S2 Es/N0 from UWP registers runs low vs MER in TransEdit/ffprobe.
- * Empirical offset on SkyStar 14f7:0001: ~+6 dB to align Sat>IP meters with analyzer.
+ * DVB-S2 C/N from the UWP Es/N0 estimator. 10*log10(quant^2/est) gives 3.3-5.0 dB on
+ * transponders that a Vu+ box on the same dish shows at 12.5-16.4 dB, and it does not follow
+ * the box between transponders (r = -0.01 over 15). So this is a constant shift to the right
+ * size, not an exact measurement: 2026-12-18 runs in Le-DVBS-Viewer
+ * docs/measure/snr-calibration-2026-12-18*.json, method in docs/design/signal-values.md.
+ * DVB-S (stb0899_cn_tab) was within -0.2..+1.1 dB of the box and is left as it is.
  */
-static int stb0899_calibrate_snr_db10(int cn_db10)
+static int stb0899_calibrate_s2_cn_db100(int raw_db100)
 {
-	if (cn_db10 <= 0)
-		return cn_db10;
-	cn_db10 += 60; /* +6.0 dB */
-	if (cn_db10 > 200)
-		return 200;
-	return cn_db10;
+	return raw_db100 + STB0899_S2_CN_OFFSET_DB100;
+}
+
+/* RF input level in dBm/10 from the AGC; -EAGAIN without lock. */
+static int stb0899_rf_dbm10(struct stb0899_state *state, int *dbm10)
+{
+	struct stb0899_internal *internal = &state->internal;
+	int val;
+	u32 reg;
+
+	if (!internal->lock)
+		return -EAGAIN;
+	switch (state->delsys) {
+	case SYS_DVBS:
+	case SYS_DSS:
+		reg = stb0899_read_reg(state, STB0899_VSTATUS);
+		if (!STB0899_GETFIELD(VSTATUS_LOCKEDVIT, reg))
+			return -EAGAIN;
+		reg = stb0899_read_reg(state, STB0899_AGCIQIN);
+		val = (s32)(s8)STB0899_GETFIELD(AGCIQVALUE, reg);
+		*dbm10 = stb0899_table_lookup(stb0899_dvbsrf_tab, ARRAY_SIZE(stb0899_dvbsrf_tab) - 1, val);
+		dprintk(state->verbose, FE_DEBUG, 1, "AGCIQVALUE = 0x%02x, %d dBm/10", val & 0xff, *dbm10);
+		return 0;
+	case SYS_DVBS2:
+		reg = STB0899_READ_S2REG(STB0899_S2DEMOD, IF_AGC_GAIN);
+		val = STB0899_GETFIELD(IF_AGC_GAIN, reg);
+		*dbm10 = stb0899_table_lookup(stb0899_dvbs2rf_tab, ARRAY_SIZE(stb0899_dvbs2rf_tab) - 1, val);
+		dprintk(state->verbose, FE_DEBUG, 1, "IF_AGC_GAIN = 0x%04x, %d dBm/10", val & 0x3fff, *dbm10);
+		return 0;
+	default:
+		return -EINVAL;
+	}
+}
+
+/* C/N in dB/100; -EAGAIN without lock. */
+static int stb0899_cn_db100(struct stb0899_state *state, int *cn)
+{
+	struct stb0899_internal *internal = &state->internal;
+	unsigned int val, quant, est;
+	int quantn, estn;
+	u8 buf[2];
+	u32 reg;
+
+	if (!internal->lock)
+		return -EAGAIN;
+	switch (state->delsys) {
+	case SYS_DVBS:
+	case SYS_DSS:
+		reg = stb0899_read_reg(state, STB0899_VSTATUS);
+		if (!STB0899_GETFIELD(VSTATUS_LOCKEDVIT, reg))
+			return -EAGAIN;
+		stb0899_read_regs(state, STB0899_NIRM, buf, 2);
+		val = MAKEWORD16(buf[0], buf[1]);
+		*cn = 10 * stb0899_table_lookup(stb0899_cn_tab, ARRAY_SIZE(stb0899_cn_tab) - 1, val);
+		dprintk(state->verbose, FE_DEBUG, 1, "NIR = 0x%02x%02x = %u, C/N %d dB/100", buf[0], buf[1], val, *cn);
+		return 0;
+	case SYS_DVBS2:
+		reg = STB0899_READ_S2REG(STB0899_S2DEMOD, UWP_CNTRL1);
+		quant = STB0899_GETFIELD(UWP_ESN0_QUANT, reg);
+		reg = STB0899_READ_S2REG(STB0899_S2DEMOD, UWP_STAT2);
+		est = STB0899_GETFIELD(ESN0_EST, reg);
+		if (est == 1) {
+			*cn = 3010;
+		} else if (est == 2) {
+			*cn = 2700;
+		} else {
+			/* both tables give 1000*log10(x): the difference is Es/N0 in dB/100 */
+			quantn = stb0899_table_lookup(stb0899_quant_tab, ARRAY_SIZE(stb0899_quant_tab) - 1, quant * 100);
+			estn = stb0899_table_lookup(stb0899_est_tab, ARRAY_SIZE(stb0899_est_tab) - 1, est);
+			*cn = stb0899_calibrate_s2_cn_db100(quantn - estn);
+			dprintk(state->verbose, FE_DEBUG, 1, "Es/N0 quant = %d (%d) estimate = %u (%d), C/N %d dB/100",
+				quant, quantn, est, estn, *cn);
+		}
+		return 0;
+	default:
+		return -EINVAL;
+	}
 }
 
 static int stb0899_read_signal_strength(struct dvb_frontend *fe, u16 *strength)
 {
-	struct stb0899_state *state		= fe->demodulator_priv;
-	struct stb0899_internal *internal	= &state->internal;
+	struct stb0899_state *state = fe->demodulator_priv;
+	int dbm10, err = stb0899_rf_dbm10(state, &dbm10);
 
-	int val;
-	u32 reg;
-	*strength = 0;
-	switch (state->delsys) {
-	case SYS_DVBS:
-	case SYS_DSS:
-		if (internal->lock) {
-			reg  = stb0899_read_reg(state, STB0899_VSTATUS);
-			if (STB0899_GETFIELD(VSTATUS_LOCKEDVIT, reg)) {
-
-				reg = stb0899_read_reg(state, STB0899_AGCIQIN);
-				val = (s32)(s8)STB0899_GETFIELD(AGCIQVALUE, reg);
-				*strength = stb0899_to_strength_scale(
-					stb0899_table_lookup(stb0899_dvbsrf_tab, ARRAY_SIZE(stb0899_dvbsrf_tab) - 1, val));
-				dprintk(state->verbose, FE_DEBUG, 1, "AGCIQVALUE = 0x%02x, strength scale %u",
-					val & 0xff, *strength);
-			}
-		}
-		break;
-	case SYS_DVBS2:
-		if (internal->lock) {
-			reg = STB0899_READ_S2REG(STB0899_S2DEMOD, IF_AGC_GAIN);
-			val = STB0899_GETFIELD(IF_AGC_GAIN, reg);
-
-			*strength = stb0899_to_strength_scale(
-				stb0899_table_lookup(stb0899_dvbs2rf_tab, ARRAY_SIZE(stb0899_dvbs2rf_tab) - 1, val));
-			dprintk(state->verbose, FE_DEBUG, 1, "IF_AGC_GAIN = 0x%04x, strength scale %u",
-				val & 0x3fff, *strength);
-		}
-		break;
-	default:
-		dprintk(state->verbose, FE_DEBUG, 1, "Unsupported delivery system");
-		return -EINVAL;
-	}
-
-	return 0;
+	*strength = err ? 0 : stb0899_to_strength_scale(dbm10);
+	return err == -EINVAL ? err : 0;
 }
 
 static int stb0899_read_snr(struct dvb_frontend *fe, u16 *snr)
 {
-	struct stb0899_state *state		= fe->demodulator_priv;
-	struct stb0899_internal *internal	= &state->internal;
+	struct stb0899_state *state = fe->demodulator_priv;
+	int cn, err = stb0899_cn_db100(state, &cn);
 
-	unsigned int val, quant, quantn = -1, est, estn = -1;
-	u8 buf[2];
-	u32 reg;
+	*snr = err ? 0 : stb0899_to_snr_scale(cn);
+	return err == -EINVAL ? err : 0;
+}
 
-	*snr = 0;
-	reg  = stb0899_read_reg(state, STB0899_VSTATUS);
-	switch (state->delsys) {
-	case SYS_DVBS:
-	case SYS_DSS:
-		if (internal->lock) {
-			if (STB0899_GETFIELD(VSTATUS_LOCKEDVIT, reg)) {
+/*
+ * DVBv5 statistics in real units: level in 0.001 dBm, C/N in 0.001 dB
+ * (read by app/crates/dvb-hw/src/frontend.rs, signal()).
+ */
+static void stb0899_update_stats(struct dvb_frontend *fe, enum fe_status status)
+{
+	struct stb0899_state *state = fe->demodulator_priv;
+	struct dtv_frontend_properties *p = &fe->dtv_property_cache;
+	int v;
 
-				stb0899_read_regs(state, STB0899_NIRM, buf, 2);
-				val = MAKEWORD16(buf[0], buf[1]);
-
-				*snr = stb0899_to_snr_scale(stb0899_table_lookup(stb0899_cn_tab, ARRAY_SIZE(stb0899_cn_tab) - 1, val));
-				dprintk(state->verbose, FE_DEBUG, 1, "NIR = 0x%02x%02x = %u, snr scale %u\n",
-					buf[0], buf[1], val, *snr);
-			}
-		}
-		break;
-	case SYS_DVBS2:
-		if (internal->lock) {
-			reg = STB0899_READ_S2REG(STB0899_S2DEMOD, UWP_CNTRL1);
-			quant = STB0899_GETFIELD(UWP_ESN0_QUANT, reg);
-			reg = STB0899_READ_S2REG(STB0899_S2DEMOD, UWP_STAT2);
-			est = STB0899_GETFIELD(ESN0_EST, reg);
-			if (est == 1)
-				val = 301; /* C/N = 30.1 dB */
-			else if (est == 2)
-				val = 270; /* C/N = 27.0 dB */
-			else {
-				/* quantn = 100 * log(quant^2) */
-				quantn = stb0899_table_lookup(stb0899_quant_tab, ARRAY_SIZE(stb0899_quant_tab) - 1, quant * 100);
-				/* estn = 100 * log(est) */
-				estn = stb0899_table_lookup(stb0899_est_tab, ARRAY_SIZE(stb0899_est_tab) - 1, est);
-				/* snr(dBm/10) = -10*(log(est)-log(quant^2)) => snr(dBm/10) = (100*log(quant^2)-100*log(est))/10 */
-				val = (quantn - estn) / 10;
-				val = stb0899_calibrate_snr_db10(val);
-			}
-			*snr = stb0899_to_snr_scale(val);
-			dprintk(state->verbose, FE_DEBUG, 1, "Es/N0 quant = %d (%d) estimate = %u (%d), snr scale %u",
-				quant, quantn, est, estn, *snr);
-		}
-		break;
-	default:
-		dprintk(state->verbose, FE_DEBUG, 1, "Unsupported delivery system");
-		return -EINVAL;
+	p->strength.len = 1;
+	p->cnr.len = 1;
+	p->strength.stat[0].scale = FE_SCALE_NOT_AVAILABLE;
+	p->cnr.stat[0].scale = FE_SCALE_NOT_AVAILABLE;
+	if (!(status & FE_HAS_LOCK))
+		return;
+	if (stb0899_rf_dbm10(state, &v) == 0) {
+		p->strength.stat[0].scale = FE_SCALE_DECIBEL;
+		p->strength.stat[0].svalue = (s64)v * 100;
 	}
-
-	return 0;
+	if (stb0899_cn_db100(state, &v) == 0) {
+		p->cnr.stat[0].scale = FE_SCALE_DECIBEL;
+		p->cnr.stat[0].svalue = (s64)v * 10;
+	}
 }
 
 static int stb0899_read_status(struct dvb_frontend *fe, enum fe_status *status)
@@ -1127,6 +1152,7 @@ static int stb0899_read_status(struct dvb_frontend *fe, enum fe_status *status)
 		dprintk(state->verbose, FE_DEBUG, 1, "Unsupported delivery system");
 		return -EINVAL;
 	}
+	stb0899_update_stats(fe, *status);
 	return 0;
 }
 
@@ -1682,5 +1708,5 @@ EXPORT_SYMBOL_GPL(stb0899_attach);
 MODULE_PARM_DESC(verbose, "Set Verbosity level");
 MODULE_PARM_DESC(last_search, "What the last search did (read only)");
 MODULE_AUTHOR("Manu Abraham");
-MODULE_DESCRIPTION("STB0899 Multi-Std frontend (SkyStar: DVB-S2 + signal scale + SNR +6dB)");
+MODULE_DESCRIPTION("STB0899 Multi-Std frontend (SkyStar: DVB-S2 + signal scale + SNR +10.08dB + DVBv5 stats)");
 MODULE_LICENSE("GPL");
