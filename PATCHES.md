@@ -44,7 +44,17 @@ Only **minisatip** does an extra `>> 8` internally for the Sat>IP protocol (0–
 
 ---
 
-## Patch 3 — DVB-S2 SNR calibration (+6 dB, tested)
+## Patch 3 — DVB-S2 SNR calibration (+10.08 dB measured 2026-12-18; was +6 dB)
+
+**2026-12-18:** measured side by side against a Vu+ box (OpenWebif `/api/signal`) on 15 DVB-S2 transponders of 23.5E,
+19.2E and 13E: the raw estimate `10*log10(quant^2/est)` is 3.3-5.0 dB where the box shows 12.5-16.4 dB, so +6 dB was
+2.7-4.9 dB short. The raw value does not follow the box between transponders (r = -0.01), so the shift is the median
+(+10.08 dB) and the reading is right in size only: sigma 1.1 dB, worst 2.5 dB against the box. DVB-S (`stb0899_cn_tab`)
+was within -0.2..+1.1 dB of the box and stays. The driver now also fills the DVBv5 statistics `DTV_STAT_CNR` (dB) and
+`DTV_STAT_SIGNAL_STRENGTH` (dBm). Data and method: Le-DVBS-Viewer `docs/measure/snr-calibration-2026-12-18*.json`,
+`docs/design/signal-values.md`.
+
+Before 2026-12-18:
 
 | | |
 |--|--|
@@ -53,13 +63,13 @@ Only **minisatip** does an extra `>> 8` internally for the Sat>IP protocol (0–
 | **Tested** | ✅ minisatip / DVBViewer SNR now tracks TransEdit MER on Astra 23.5°E / 19.2°E TPs |
 
 ```c
-stb0899_calibrate_snr_db10()  /* +60 in dB/10 units, cap 20 dB */
+stb0899_calibrate_s2_cn_db100()  /* + STB0899_S2_CN_OFFSET_DB100 (1008) in dB/100 units */
 ```
 
 Verify symbol:
 
 ```bash
-strings /lib/modules/$(uname -r)/updates/skystar/stb0899.ko | grep stb0899_calibrate_snr
+modinfo -F description /lib/modules/$(uname -r)/updates/skystar/stb0899.ko   # "... SNR +10.08dB + DVBv5 stats"
 ```
 
 **Note:** Strength (Patch 2) unchanged. Calibration applies to **DVB-S2 Es/N0 path only** (not `est==1/2` saturation cases).
