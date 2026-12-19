@@ -1,5 +1,5 @@
 #!/bin/bash
-# Quick check: is the SNR calibration (Patch 3, measured +10.08 dB since 2026-12-18) installed and loaded?
+# Quick check: is the SNR calibration (Patch 3: C/N at or below a Vu+ box since 2026-12-19, scripts/check-cn-below-box.py) installed and loaded?
 set -euo pipefail
 KO="/lib/modules/$(uname -r)/updates/skystar/stb0899.ko"
 echo "=== modinfo ==="
@@ -9,9 +9,9 @@ echo "=== Patch 3 installed? ==="
 if [[ -f "$KO" ]]; then
   ls -la "$KO"
   DESC="$(modinfo -F description stb0899 2>/dev/null || true)"
-  if [[ "$DESC" == *"SNR +10.08dB"* ]]; then
+  if [[ "$DESC" == *"C/N at or below a Vu+ box"* ]]; then
     echo "OK: loaded module has Patch 3 ($DESC)"
-  elif [[ "$(modinfo -F description "$KO")" == *"SNR +10.08dB"* ]]; then
+  elif [[ "$(modinfo -F description "$KO")" == *"C/N at or below a Vu+ box"* ]]; then
     echo "Installed in $KO but not loaded yet: reboot"
   else
     echo "MISSING: Patch 3 — run: sudo bash scripts/install-skystar-driver.sh && sudo reboot"

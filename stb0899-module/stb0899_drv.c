@@ -32,10 +32,13 @@ static char last_search[160] = "none";
 module_param_string(last_search, last_search, sizeof(last_search), 0444);
 
 /*
- * DVB-S2: dB/100 added to 10*log10(quant^2/est), see stb0899_calibrate_s2_cn_db100().
- * Median of 15 transponders against a Vu+ box (sigma 1.1 dB, worst 2.5 dB), 2026-12-18.
+ * dB/100 added to the C/N, see stb0899_calibrate_s2_cn_db100() and stb0899_cn_db100().
+ * The shown C/N must never be above a Vu+ box on the same dish (operator 2026-12-19): the smallest
+ * box-minus-raw of 15 DVB-S2 transponders was 8.55 dB (median 10.08), the DVB-S table was up to
+ * 0.07 dB above the box; 0.5 dB margin each. Checked by scripts/check-cn-below-box.py.
  */
-#define STB0899_S2_CN_OFFSET_DB100	1008
+#define STB0899_S2_CN_OFFSET_DB100	800
+#define STB0899_S_CN_OFFSET_DB100	(-50)
 
 /* C/N in dB/10, NIRM/NIRL */
 
@@ -963,7 +966,7 @@ static u16 stb0899_to_snr_scale(int cn_db100)
  * the box between transponders (r = -0.01 over 15). So this is a constant shift to the right
  * size, not an exact measurement: 2026-12-18 runs in Le-DVBS-Viewer
  * docs/measure/snr-calibration-2026-12-18*.json, method in docs/design/signal-values.md.
- * DVB-S (stb0899_cn_tab) was within -0.2..+1.1 dB of the box and is left as it is.
+ * The offset is the smallest measured difference minus 0.5 dB, so the value is at or below the box.
  */
 static int stb0899_calibrate_s2_cn_db100(int raw_db100)
 {
@@ -1020,7 +1023,7 @@ static int stb0899_cn_db100(struct stb0899_state *state, int *cn)
 			return -EAGAIN;
 		stb0899_read_regs(state, STB0899_NIRM, buf, 2);
 		val = MAKEWORD16(buf[0], buf[1]);
-		*cn = 10 * stb0899_table_lookup(stb0899_cn_tab, ARRAY_SIZE(stb0899_cn_tab) - 1, val);
+		*cn = 10 * stb0899_table_lookup(stb0899_cn_tab, ARRAY_SIZE(stb0899_cn_tab) - 1, val) + STB0899_S_CN_OFFSET_DB100;
 		dprintk(state->verbose, FE_DEBUG, 1, "NIR = 0x%02x%02x = %u, C/N %d dB/100", buf[0], buf[1], val, *cn);
 		return 0;
 	case SYS_DVBS2:
@@ -1708,5 +1711,5 @@ EXPORT_SYMBOL_GPL(stb0899_attach);
 MODULE_PARM_DESC(verbose, "Set Verbosity level");
 MODULE_PARM_DESC(last_search, "What the last search did (read only)");
 MODULE_AUTHOR("Manu Abraham");
-MODULE_DESCRIPTION("STB0899 Multi-Std frontend (SkyStar: DVB-S2 + signal scale + SNR +10.08dB + DVBv5 stats)");
+MODULE_DESCRIPTION("STB0899 Multi-Std frontend (SkyStar: DVB-S2 + signal scale + C/N at or below a Vu+ box + DVBv5 stats)");
 MODULE_LICENSE("GPL");

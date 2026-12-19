@@ -114,6 +114,24 @@ static long stb0899_calc_derot_time(long srate)
 }
 
 /*
+ * A DVB-S search without a signal counted zig-zag rounds only. Every round reads registers over
+ * USB, so at 1500 ksym/s it held the tuner 24.6 s (2026-12-19, scripts/search-time.py dead).
+ * Real time instead: 2 s + 4500 ms per Msym/s (1500: 5.0 s, 2915: 3.5 s, 7500: 2.6 s); above
+ * 7500 ksym/s the rounds end sooner than that anyway. A carrier that is found still locks at once.
+ */
+static unsigned long stb0899_dvbs_budget_ms(u32 srate)
+{
+	u32 ksym = max(srate / 1000, 1000U);
+
+	return 2000 + 4500000 / ksym;
+}
+
+static bool stb0899_dvbs_expired(struct stb0899_state *state)
+{
+	return time_after(jiffies, state->internal.dvbs_deadline);
+}
+
+/*
  * stb0899_carr_width
  * Compute the width of the carrier
  * return: width of carrier (kHz or Mhz)
@@ -208,7 +226,7 @@ static enum stb0899_status stb0899_search_tmg(struct stb0899_state *state)
 	derot_limit = (internal->sub_range / 2L) / internal->mclk;
 	derot_step = (params->srate / 2L) / internal->mclk;
 
-	while ((stb0899_check_tmg(state) != TIMINGOK) && next_loop) {
+	while ((stb0899_check_tmg(state) != TIMINGOK) && next_loop && !stb0899_dvbs_expired(state)) {
 		index++;
 		derot_freq += index * internal->direction * derot_step;	/* next derot zig zag position	*/
 
@@ -303,7 +321,7 @@ static enum stb0899_status stb0899_search_carrier(struct stb0899_state *state)
 		}
 
 		internal->direction = -internal->direction; /* Change zigzag direction */
-	} while ((internal->status != CARRIEROK) && next_loop);
+	} while ((internal->status != CARRIEROK) && next_loop && !stb0899_dvbs_expired(state));
 
 	if (internal->status == CARRIEROK) {
 		stb0899_read_regs(state, STB0899_CFRM, cfr, 2); /* get derotator frequency */
@@ -414,7 +432,7 @@ static enum stb0899_status stb0899_search_data(struct stb0899_state *state)
 			}
 		}
 		internal->direction = -internal->direction; /* change zig zag direction */
-	} while ((internal->status != DATAOK) && next_loop);
+	} while ((internal->status != DATAOK) && next_loop && !stb0899_dvbs_expired(state));
 
 	if (internal->status == DATAOK) {
 		stb0899_read_regs(state, STB0899_CFRM, cfr, 2); /* get derotator frequency */
@@ -513,6 +531,7 @@ enum stb0899_status stb0899_dvbs_algo(struct stb0899_state *state)
 	};
 
 	internal->direction = 1;
+	internal->dvbs_deadline = jiffies + msecs_to_jiffies(stb0899_dvbs_budget_ms(params->srate));
 
 	stb0899_set_srate(state, internal->master_clk, params->srate);
 	/* Carrier loop optimization versus symbol rate for acquisition*/
@@ -656,7 +675,7 @@ enum stb0899_status stb0899_dvbs_algo(struct stb0899_state *state)
 		if (internal->status != RANGEOK)
 			next_sub_range(state);
 
-	} while (internal->sub_range && internal->status != RANGEOK);
+	} while (internal->sub_range && internal->status != RANGEOK && !stb0899_dvbs_expired(state));
 
 	/* Set the timing loop to tracking	*/
 	stb0899_write_reg(state, STB0899_RTC, 0x33);

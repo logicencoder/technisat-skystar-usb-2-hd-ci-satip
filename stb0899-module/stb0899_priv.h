@@ -193,6 +193,7 @@ struct stb0899_internal {
 	u8			v_status;		/* VSTATUS				*/
 	u8			err_ctrl;		/* ERRCTRLn				*/
 
+	unsigned long		dvbs_deadline;		/* jiffies: a DVB-S search gives up here	*/
 	u32			seen_dmd_status;	/* All bits seen during the last search	*/
 	u32			seen_dmd_stat2;
 };

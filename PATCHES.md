@@ -44,7 +44,7 @@ Only **minisatip** does an extra `>> 8` internally for the Sat>IP protocol (0–
 
 ---
 
-## Patch 3 — DVB-S2 SNR calibration (+10.08 dB measured 2026-12-18; was +6 dB)
+## Patch 3 — DVB-S2 SNR calibration (+10.08 dB measured 2026-12-18; was +6 dB; lowered by Patch 8)
 
 **2026-12-18:** measured side by side against a Vu+ box (OpenWebif `/api/signal`) on 15 DVB-S2 transponders of 23.5E,
 19.2E and 13E: the raw estimate `10*log10(quant^2/est)` is 3.3-5.0 dB where the box shows 12.5-16.4 dB, so +6 dB was
@@ -164,6 +164,26 @@ curl -s http://127.0.0.1:8080/state.json | python3 -m json.tool
 **Expected:** `strength` ~60–80 % and `snr` ~45–55 % on a good DVB-S2 TP (aligned with ~11 dB MER), **not** stuck at 1–2 or ~25 % SNR alone.
 
 Full test: [TEST-SCENARIOS.md](TEST-SCENARIOS.md) Test 5c.
+
+---
+
+## Patch 8 — C/N never above the Vu+ box (built 2026-12-19, installed, loads at the next reboot)
+
+| | |
+|--|--|
+| **Problem** | With Patch 3 (+10.08 dB, the median) 8 of 19 measured transponders showed more than the Vu+ box on the same dish, up to +1.53 dB; live on Nova Sport 2 HD 15.6 dB against the box's 14.1-14.3. Operator 2026-12-19: never more than the box, rather less |
+| **Fix** | `STB0899_S2_CN_OFFSET_DB100` 1008 to 800 (smallest box-minus-raw 8.55 dB, 0.5 dB margin); new `STB0899_S_CN_OFFSET_DB100` -50 for the DVB-S table (it was up to +0.07 dB above) |
+| **Test** | `scripts/check-cn-below-box.py <app>/docs/measure/snr-calibration-2026-12-18*.json`: old values 8 of 19 above (exit 1), new 0 of 19, ours minus box -4.55..-0.43 dB. Live after the reboot: the app's C/N against `/api/signal` |
+
+---
+
+## Patch 9 — DVB-S search limit in real time (built 2026-12-19, installed, loads at the next reboot)
+
+| | |
+|--|--|
+| **Problem** | Patch 6 covered only DVB-S2. A DVB-S search without a signal still held the tuner 24.55 s at 1500 ksym/s and 6.96 s at 2915 (`search-time.py dead --limit`, 2026-12-19) |
+| **Fix** | `stb0899_dvbs_algo()` sets a deadline of 2 s + 4500 ms per Msym/s (1500: 5.0 s, 2915: 3.5 s, 7500: 2.6 s); the timing, carrier and data zig-zags and the sub-range loop stop there. A carrier that is found locks as before |
+| **Test** | `scripts/search-time.py dead --limit` after the reboot: DVB-S 1500 within 6 s, 2915 within 4 s; DVB-S 27500 and 7500 must still lock on real transponders (`lock 2 11317 V S 22000`) |
 
 ---
 
