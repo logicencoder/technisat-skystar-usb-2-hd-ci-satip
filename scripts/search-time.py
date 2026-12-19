@@ -54,6 +54,8 @@ def dead(strict):
                 os.close(fd)
             late |= took > limit
             print(f"{system:2} {ksym:6} ksym/s  {took:6.2f} s  limit {limit:4} s  {'LATE' if took > limit else 'ok'}{'  LOCK?!' if lock else ''}", flush=True)
+            if lock:  # 2026-12-19 seen once at S2 22000 (0.88 s), not again in 9 tries: keep the driver's own account
+                print("    last_search:", open("/sys/module/stb0899/parameters/last_search").read().strip(), flush=True)
     return 1 if late and strict else 0
 
 
