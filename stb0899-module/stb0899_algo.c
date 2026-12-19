@@ -910,10 +910,7 @@ static void stb0899_dvbs2_set_btr_loopbw(struct stb0899_state *state)
 
 	sym_peak *= 576000;
 	K = (1 << config->btr_nco_bits) / (internal->master_clk / 1000);
-	if (internal->srate < 5000000)	/* whole Msym/s are up to half off here: 2915 ksym/s counted as 2 */
-		K = K * (internal->srate / 1000) / 1000 * decim;
-	else
-		K *= (internal->srate / 1000000) * decim; /*k=k 10^-8*/
+	K *= (internal->srate / 1000000) * decim; /*k=k 10^-8*/
 
 	if (K != 0) {
 		K = sym_peak / K;

@@ -103,7 +103,7 @@ Test: `scripts/test-first-tuning.sh LE-DVBS-BINARY 12`. If it is not clearly bet
 
 ---
 
-## Patch 6 — Search limits in real time (built 2026-12-17, waits for installation)
+## Patch 6 — Search limits in real time (installed, loaded since 2026-12-18 23:54)
 
 | | |
 |--|--|
@@ -113,11 +113,16 @@ Test: `scripts/test-first-tuning.sh LE-DVBS-BINARY 12`. If it is not clearly bet
 | **Are the limits long enough?** | 13E 11051.3 H, 4938 ksym/s, asked for up to 4.8 MHz beside the carrier: 37 of 42 searches locked, all 37 within 2.3 s, of which 0.9 s is setting up. The limit is 2.5 s for each spectrum inversion |
 | **Test** | `scripts/search-time.py dead --limit` (fails with the old driver), `scripts/search-time.py lock 4 11051.3 H S2 4938 6,4,2,0,-2,-4 2` |
 
+**Measured after 2026-12-19** (`search-time.py dead --limit`): DVB-S2 1500 ksym/s 10.83 s (was 43.3), 2915 5.79 s (22.0),
+4938 5.79 s, 7500 3.81 s (13.6), 12000 2.28 s (5.1), 27500 2.28 s: all within the limits. Not covered: **DVB-S** 1500 ksym/s
+24.55 s (limit 6) and 2915 6.96 s (limit 4) are still late, its search loops count rounds as well. At 22000 ksym/s DVB-S2 the
+script printed "LOCK?!" with the LNB unpowered: a lock bit without a signal, to be explained.
+
 `/sys/module/stb0899/parameters/last_search` says what the last search did: time, result, the lock bits that were seen.
 
 ---
 
-## Patch 7 — Timing loop gain below 5 Msym/s (experiment, built 2026-12-17, waits for installation)
+## Patch 7 — Timing loop gain below 5 Msym/s (experiment, REMOVED 2026-12-19)
 
 | | |
 |--|--|
@@ -125,6 +130,7 @@ Test: `scripts/test-first-tuning.sh LE-DVBS-BINARY 12`. If it is not clearly bet
 | **Hypothesis** | `stb0899_dvbs2_set_btr_loopbw()` uses whole Msym/s: 2915 counts as 2, so the loop gets KBTR1=4, KBTR0=1 instead of 6 and 2. Not proven |
 | **Change** | Exact symbol rate below 5 Msym/s. Faster transponders keep their values |
 | **Test** | `scripts/search-time.py lock 3 11696.8 V S2 2915 0 3`. If it still does not lock, the change is removed again |
+| **Result 2026-12-19** | Loaded since the reboot of 2026-12-18. 11696.8 V 2915: 0 of 12 locks (asked 0, +-1, +2 MHz), 5.9 s each; the control 11778 V 29499 on the same port locked in 1.07 s. 13E 11051.3 H 4938 (also below 5 Msym/s): 17 of 21 on the transponder (carrier +1.2..+1.4 MHz, LNB offset), 4 on a neighbour at -4.6 MHz, 1.5-1.7 s; before the patch 37 of 42 within 2.3 s. No gain, so it is reverted (the .c change only); whether 11696.8 V still transmits is not verified (the Vu+ list has no frequencies) |
 
 ---
 
