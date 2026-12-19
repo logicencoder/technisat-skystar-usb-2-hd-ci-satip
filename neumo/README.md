@@ -34,3 +34,15 @@ Closing the frontend and opening it again within about 1 ms fails: `si2183_sleep
 then fails with -110 too. Kernel log 20:09:13: sleep adapter 13.182, reopen 13.1829, resume timeout 13.68. A reopen a
 minute later works. Le DVBS Viewer avoids it (app `a9c23e1`: a scan or an analysis keeps the opened tuner, closes it
 2 s after the job). Not fixed in the driver yet: a fix would wait for the power-down to finish, or retry the resume once.
+
+## Open driver issue: si2183 spectrum segments are not levelled (TBS 5590, 2026-12-19)
+
+`si2183_spectrum_get` builds the spectrum from 50 MHz FFT segments (±25 MHz around each firmware tuning,
+`si2183_get_spectrum_scan_fft_one_band`). Each level is the raw FFT power (`read_data/0x6400 - 26605`), with no
+correction for the RF AGC the firmware chose for that segment, so one segment can sit several dB above its neighbours.
+Hot Bird 13E H: with segments on the 12000 + 50n grid the segment 12050.9-12100.9 MHz reads -48.0 dB against
+-53.9 / -56.9 dB beside it, steps of +5.9 / -8.4 dB within one bin (two runs, identical). With the range starting
+at 12025 the same 12075 MHz reads -55.2 dB, the noise floor: it is not a carrier. Le DVBS Viewer then tries two
+blind tunes there (no lock, 2 x 4 s). Fix (needs a module rebuild and a reboot, operator's OK): read the AGC
+(command 0x8a, as `si2183_signal_power_dbm`) per segment and add it to that segment's levels, or hold the AGC fixed
+during the spectrum scan. Criterion: on the 12000 grid no step above 2 dB at a segment edge outside carriers.
