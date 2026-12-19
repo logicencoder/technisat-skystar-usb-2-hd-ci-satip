@@ -13,7 +13,11 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 
+#ifdef SKYSTAR_NEUMO /* built by neumo/Makefile against neumo-drivers (spectrum/blind-scan dvb-core) */
+#include <media/neumo-dvb-frontend.h>
+#else
 #include <media/dvb_frontend.h>
+#endif
 
 #define STB0899_TSMODE_SERIAL		1
 #define STB0899_CLKPOL_FALLING		2

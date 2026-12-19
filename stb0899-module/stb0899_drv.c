@@ -14,8 +14,12 @@
 #include <linux/slab.h>
 #include <linux/string.h>
 
+#ifdef SKYSTAR_NEUMO /* built by neumo/Makefile against neumo-drivers (spectrum/blind-scan dvb-core) */
+#include <media/neumo-dvb-frontend.h>
+#else
 #include <linux/dvb/frontend.h>
 #include <media/dvb_frontend.h>
+#endif
 
 #include "stb0899_drv.h"
 #include "stb0899_priv.h"

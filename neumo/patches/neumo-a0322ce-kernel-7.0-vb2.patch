@@ -1,0 +1,123 @@
+diff --git a/neumo/dvb-core/dvb_vb2.c b/neumo/dvb-core/dvb_vb2.c
+index f2d4514..b21e95c 100644
+--- a/neumo/dvb-core/dvb_vb2.c
++++ b/neumo/dvb-core/dvb_vb2.c
+@@ -102,7 +102,7 @@ static void _stop_streaming(struct vb2_queue *vq)
+ 	spin_unlock_irqrestore(&ctx->slock, flags);
+ }
+ 
+-#if (LINUX_VERSION_CODE < KERNEL_VERSION(7, 1, 0))
++#if (LINUX_VERSION_CODE < KERNEL_VERSION(7, 0, 0)) /* 7.0 has no vb2_ops wait_prepare/wait_finish */
+ static void _dmxdev_lock(struct vb2_queue *vq)
+ {
+ 	struct dvb_vb2_ctx *ctx = vb2_get_drv_priv(vq);
+@@ -112,7 +112,7 @@ static void _dmxdev_lock(struct vb2_queue *vq)
+ }
+ #endif
+ 
+-#if (LINUX_VERSION_CODE < KERNEL_VERSION(7, 1, 0))
++#if (LINUX_VERSION_CODE < KERNEL_VERSION(7, 0, 0)) /* 7.0 has no vb2_ops wait_prepare/wait_finish */
+ static void _dmxdev_unlock(struct vb2_queue *vq)
+ {
+ 	struct dvb_vb2_ctx *ctx = vb2_get_drv_priv(vq);
+@@ -129,7 +129,7 @@ static const struct vb2_ops dvb_vb2_qops = {
+ 	.buf_queue		= _buffer_queue,
+ 	.start_streaming	= _start_streaming,
+ 	.stop_streaming		= _stop_streaming,
+-#if (LINUX_VERSION_CODE < KERNEL_VERSION(7, 1, 0))
++#if (LINUX_VERSION_CODE < KERNEL_VERSION(7, 0, 0)) /* 7.0 has no vb2_ops wait_prepare/wait_finish */
+ 	.wait_prepare		= _dmxdev_unlock,
+ 	.wait_finish		= _dmxdev_lock,
+ #endif
+@@ -180,6 +180,12 @@ int dvb_vb2_init(struct dvb_vb2_ctx *ctx, const char *name, int nonblocking)
+ 	q->ops = &dvb_vb2_qops;
+ 	q->mem_ops = &vb2_vmalloc_memops;
+ 	q->buf_ops = &dvb_vb2_buf_ops;
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0))
++	/* vb2 drops and retakes q->lock itself while it waits, as wait_prepare/wait_finish
++	 * (_dmxdev_unlock/_dmxdev_lock) did with this mutex before 7.0. */
++	mutex_init(&ctx->mutex);
++	q->lock = &ctx->mutex;
++#endif
+ 	ret = vb2_core_queue_init(q);
+ 	if (ret) {
+ 		ctx->state = DVB_VB2_STATE_NONE;
+diff --git a/neumo/dvb-core/neumo-dmxdev-dvbapi.c b/neumo/dvb-core/neumo-dmxdev-dvbapi.c
+index 1130034..715f063 100644
+--- a/neumo/dvb-core/neumo-dmxdev-dvbapi.c
++++ b/neumo/dvb-core/neumo-dmxdev-dvbapi.c
+@@ -169,7 +169,7 @@ static int dvb_dvr_open(struct inode *inode, struct file *file)
+ 		dvb_ringbuffer_init(&dmxdev->dvr_buffer, mem, DVR_BUFFER_SIZE);
+ 		if (dmxdev->may_do_mmap)
+ 			dvb_vb2_init(&dmxdev->dvr_vb2_ctx, "dvr",
+-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0))
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)) /* 7.0 dvb_vb2_init takes the queue mutex */
+ 									 &dmxdev->mutex,
+ #endif
+ 				     file->f_flags & O_NONBLOCK);
+@@ -839,7 +839,7 @@ static int dvb_demux_open(struct inode *inode, struct file *file)
+ 
+ 	dvb_ringbuffer_init(&dmxdevfilter->buffer, NULL, 8192);
+ 	dvb_vb2_init(&dmxdevfilter->vb2_ctx, "demux_filter",
+-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(7, 1, 0))
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)) /* 7.0 dvb_vb2_init takes the queue mutex */
+ 							 &dmxdev->mutex,
+ #endif
+ 							 file->f_flags & O_NONBLOCK);
+diff --git a/neumo/dvb-usb/cx231xx/cx231xx-vbi.c b/neumo/dvb-usb/cx231xx/cx231xx-vbi.c
+index e2bc654..3e04830 100644
+--- a/neumo/dvb-usb/cx231xx/cx231xx-vbi.c
++++ b/neumo/dvb-usb/cx231xx/cx231xx-vbi.c
+@@ -243,7 +243,7 @@ struct vb2_ops cx231xx_vbi_qops = {
+ 	.buf_queue = vbi_buf_queue,
+ 	.start_streaming = vbi_start_streaming,
+ 	.stop_streaming = vbi_stop_streaming,
+-#if (LINUX_VERSION_CODE < KERNEL_VERSION(7, 1, 0))
++#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 0, 0) /* 7.0 has no vb2_ops wait_prepare/wait_finish */
+ 	.wait_prepare = vb2_ops_wait_prepare,
+ 	.wait_finish = vb2_ops_wait_finish,
+ #endif
+diff --git a/neumo/dvb-usb/em28xx/em28xx-vbi.c b/neumo/dvb-usb/em28xx/em28xx-vbi.c
+index b253c44..5bce50b 100644
+--- a/neumo/dvb-usb/em28xx/em28xx-vbi.c
++++ b/neumo/dvb-usb/em28xx/em28xx-vbi.c
+@@ -6,6 +6,7 @@
+ //
+ // This work was sponsored by EyeMagnet Limited.
+ 
++#include <linux/version.h>
+ #include "em28xx.h"
+ 
+ #include <linux/kernel.h>
+@@ -84,6 +85,8 @@ const struct vb2_ops em28xx_vbi_qops = {
+ 	.buf_queue      = vbi_buffer_queue,
+ 	.start_streaming = em28xx_start_analog_streaming,
+ 	.stop_streaming = em28xx_stop_vbi_streaming,
++#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 0, 0) /* 7.0 has no vb2_ops wait_prepare/wait_finish */
+ 	.wait_prepare   = vb2_ops_wait_prepare,
+ 	.wait_finish    = vb2_ops_wait_finish,
++#endif
+ };
+diff --git a/neumo/dvb-usb/em28xx/em28xx-video.c b/neumo/dvb-usb/em28xx/em28xx-video.c
+index 25e0620..bd44743 100644
+--- a/neumo/dvb-usb/em28xx/em28xx-video.c
++++ b/neumo/dvb-usb/em28xx/em28xx-video.c
+@@ -12,6 +12,7 @@
+ //	Some parts based on SN9C10x PC Camera Controllers GPL driver made
+ //		by Luca Risolia <luca.risolia@studio.unibo.it>
+ 
++#include <linux/version.h>
+ #include "em28xx.h"
+ 
+ #include <linux/init.h>
+@@ -1229,8 +1230,10 @@ static const struct vb2_ops em28xx_video_qops = {
+ 	.buf_queue      = buffer_queue,
+ 	.start_streaming = em28xx_start_analog_streaming,
+ 	.stop_streaming = em28xx_stop_streaming,
++#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 0, 0) /* 7.0 has no vb2_ops wait_prepare/wait_finish */
+ 	.wait_prepare   = vb2_ops_wait_prepare,
+ 	.wait_finish    = vb2_ops_wait_finish,
++#endif
+ };
+ 
+ static int em28xx_vb2_setup(struct em28xx *dev)

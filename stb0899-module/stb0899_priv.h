@@ -10,7 +10,11 @@
 #ifndef __STB0899_PRIV_H
 #define __STB0899_PRIV_H
 
+#ifdef SKYSTAR_NEUMO /* built by neumo/Makefile against neumo-drivers (spectrum/blind-scan dvb-core) */
+#include <media/neumo-dvb-frontend.h>
+#else
 #include <media/dvb_frontend.h>
+#endif
 #include "stb0899_drv.h"
 
 #define FE_ERROR				0

@@ -29,3 +29,13 @@ __pycache__/
 
 # Passwords in configs — reference only, redact before commit
 services.yaml
+neumo/*.ko
+neumo/*.o
+neumo/*.mod
+neumo/*.mod.c
+neumo/Module.symvers
+neumo/modules.order
+neumo/.*.cmd
+neumo/.*.d
+neumo/stb0899_drv.c
+neumo/stb0899_algo.c
