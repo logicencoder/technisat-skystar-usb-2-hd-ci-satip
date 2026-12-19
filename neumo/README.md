@@ -26,3 +26,11 @@ Remove every other copy of `si2183`, `av201x`, `dvb-usb-tbs5590` in `/lib/module
 `si2183_remove`. A live swap is only safe when every old module is really gone (`lsmod`, `/sys/module/*/srcversion`).
 
 Check: `cat /sys/module/dvb_core/info/version` shows `type = "neumo"`.
+
+## Open driver issue: si2183 resume right after power-down (TBS 5590, 2026-12-19)
+
+Closing the frontend and opening it again within about 1 ms fails: `si2183_sleep` sends POWER_DOWN (0x13), the next
+`si2183_init` (fw_loaded) sends 0xc0 0x12 and then the resume 0xc0 0x06, which times out after 500 ms (-110); set_tone
+then fails with -110 too. Kernel log 20:09:13: sleep adapter 13.182, reopen 13.1829, resume timeout 13.68. A reopen a
+minute later works. Le DVBS Viewer avoids it (app `a9c23e1`: a scan or an analysis keeps the opened tuner, closes it
+2 s after the job). Not fixed in the driver yet: a fix would wait for the power-down to finish, or retry the resume once.
