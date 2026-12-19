@@ -27,13 +27,20 @@ Remove every other copy of `si2183`, `av201x`, `dvb-usb-tbs5590` in `/lib/module
 
 Check: `cat /sys/module/dvb_core/info/version` shows `type = "neumo"`.
 
-## Open driver issue: si2183 resume right after power-down (TBS 5590, 2026-12-19)
+## Fixed driver issue: si2183 resume right after power-down (TBS 5590, 2026-12-19)
 
-Closing the frontend and opening it again within about 1 ms fails: `si2183_sleep` sends POWER_DOWN (0x13), the next
+Closing the frontend and opening it again within about 1 ms failed: `si2183_sleep` sends POWER_DOWN (0x13), the next
 `si2183_init` (fw_loaded) sends 0xc0 0x12 and then the resume 0xc0 0x06, which times out after 500 ms (-110); set_tone
-then fails with -110 too. Kernel log 20:09:13: sleep adapter 13.182, reopen 13.1829, resume timeout 13.68. A reopen a
-minute later works. Le DVBS Viewer avoids it (app `a9c23e1`: a scan or an analysis keeps the opened tuner, closes it
-2 s after the job). Not fixed in the driver yet: a fix would wait for the power-down to finish, or retry the resume once.
+then fails with -110 too, and the scan shows "Connection timed out (os error 110)". Le DVBS Viewer hits it when a
+playing channel hands the tuner to a scan (play CT 24 HD on 23.5E, then scan 19.2E: kernel log 22:27:30, gap 0.4 ms).
+Kernel log since boot, all 19 reopens: gap 0.3-1.3 ms after the sleep -> 6 of 7 failed; gap 60 ms or more -> 11 of 11
+worked.
+
+Fix: `patches/neumo-a0322ce-si2183-wake-guard.patch` (on top of the kernel-7.0 patch): `si2183_sleep` stores the time of
+the POWER_DOWN, `si2183_init` waits until 100 ms have passed since it before the power-up. Built and installed
+2026-12-19 22:33 (`updates/neumo/frontends/si2183.ko`, srcversion ADD0CB948C0DBF3E503744F, one copy); active after
+the next reboot. Check after the reboot: `cat /sys/module/si2183/srcversion` shows ADD0CB..., the play-then-scan
+sequence above gives 0 lines `set_tone failed=-110` in `journalctl -k`.
 
 ## Open driver issue: si2183 spectrum segments are not levelled (TBS 5590, 2026-12-19)
 
