@@ -1,0 +1,53 @@
+--- a/neumo/frontends/si2183.h
++++ b/neumo/frontends/si2183.h
+@@ -152,6 +152,9 @@
+ 	int nr; //adapter aka adapter number
+ 	u8 rf_in;
+ 	u8 active_fe;
++	/* When POWER_DOWN (0x13) was sent; si2183_init waits SI2183_WAKE_GUARD_MS after it, see si2183_drv.c. */
++	unsigned long powered_down_at;
++	bool powered_down;
+ 	struct spectrum_scan_state scan_state;
+ 	struct constellation_scan_state constellation_scan_state;
+ 	struct blindscan_state blindscan_state;
+--- a/neumo/frontends/si2183_drv.c
++++ b/neumo/frontends/si2183_drv.c
+@@ -1053,6 +1053,9 @@
+ 	return ret;
+ }
+ 
++/* Wait after POWER_DOWN before the next power-up: 60 ms was always enough, 100 ms leaves room. */
++#define SI2183_WAKE_GUARD_MS 100
++
+ static int si2183_init(struct neumo_dvb_frontend *fe)
+ {
+ 	struct i2c_client *client = fe->demodulator_priv;
+@@ -1075,6 +1078,19 @@
+ 	c->cnr.len = 1;
+ 	c->cnr.stat[0].scale = FE_SCALE_DECIBEL;
+ 
++	/*
++	 * The chip ignores the power-up sent within a few ms of POWER_DOWN: the resume below then never
++	 * reports CTS and times out (-110), and every later command (set_tone) fails too. TBS 5590,
++	 * kernel log 2026-12-19: 6 of 7 reopens 0.3-1.3 ms after si2183_sleep failed, 11 of 11 after
++	 * 60 ms or more worked. A closed tuner is reopened at once when a player hands it to a scan.
++	 */
++	if (state->powered_down) {
++		unsigned long ready = state->powered_down_at + msecs_to_jiffies(SI2183_WAKE_GUARD_MS);
++		if (time_before(jiffies, ready))
++			msleep(jiffies_to_msecs(ready - jiffies) + 1);
++		state->powered_down = false;
++	}
++
+ 	/* initialize */
+ 	memcpy(cmd.args, "\xc0\x12\x00\x0c\x00\x0d\x16\x00\x00\x00\x00\x00\x00", 13);
+ 	if(state->start_clk_mode == 1){
+@@ -1298,6 +1314,8 @@
+ 	ret = si2183_cmd_execute(client, &cmd);
+ 	if (ret)
+ 		goto err;
++	state->powered_down_at = jiffies;
++	state->powered_down = true;
+ 
+ 	return 0;
+  err:
