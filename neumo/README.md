@@ -46,3 +46,18 @@ at 12025 the same 12075 MHz reads -55.2 dB, the noise floor: it is not a carrier
 blind tunes there (no lock, 2 x 4 s). Fix (needs a module rebuild and a reboot, operator's OK): read the AGC
 (command 0x8a, as `si2183_signal_power_dbm`) per segment and add it to that segment's levels, or hold the AGC fixed
 during the spectrum scan. Criterion: on the 12000 grid no step above 2 dB at a segment edge outside carriers.
+
+## Driver behaviour: a blind search holds the frontend semaphore (TBS 5590, 2026-12-19)
+
+During a blind search (`DTV_ALGORITHM` blind) the neumo frontend thread holds `fepriv->sem`, and when nothing
+locks it sets `DVBFE_ALGO_SEARCH_AGAIN` and searches again every HZ/2. Every ioctl that takes the semaphore
+(`FE_READ_STATUS`, `FE_SET_PROPERTY`, the release's tone and voltage off) waits meanwhile: a cut hump at
+13°E 11847 H held `FE_READ_STATUS` 54 s. Only `FE_GET_EVENT`, `poll()` and `FE_ALGO_CTRL` (`DTV_STOP`) skip it
+(`neumo-dvb-frontend.c` `dvb_frontend_do_ioctl`). Le DVBS Viewer therefore reads the lock of a blind search
+from the event queue (a tuning resets the status to 0, so a lock always adds an event) and sends `DTV_STOP`
+before the next tuning and before the release (`dvb-hw/src/frontend.rs` `search_locked`, `end_search`).
+
+After such a `DTV_STOP` the kernel log shows once `si2183_cmd_execute_unlocked:166 error bit was set
+cmd->args[0]=0xc2` / `read_status failed=-121`: the thread reads the DVB-S2 status of a search that was cut
+off. The next tuning locks normally (4 of 4 cases, ZDF HD afterwards: lock 290 ms, 10.0 MB in 8 s). A clean
+fix belongs in the driver: skip `read_status` after a search that `task_should_stop` ended.
