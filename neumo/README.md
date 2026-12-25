@@ -46,14 +46,17 @@ sequence above gives 0 lines `set_tone failed=-110` in `journalctl -k`.
 
 `si2183_spectrum_get` joins 50 MHz FFT segments that are measured after the tuner's AGC, so an empty segment stood several
 dB above its neighbours and looked like a carrier. Patch `patches/neumo-a0322ce-si2183-spectrum-level-quiet-log.patch`
-(srcversion si2183 `AF5338C0F85C83E480C5034`), parameter `si2183_spectrum_level`: 0 as before, 1 corrected by the AGC (default),
-2 matched where the segments overlap. Measured after the reboot, 13E H 11950-12150 MHz, `le-dvbs sweep --no-list 0130 H 11950-12150`:
+(srcversion si2183 `AE76C3AB15812FEF7160187`), parameter `si2183_spectrum_level`: 0 as before, 1 corrected by the AGC,
+2 the first segment corrected by the AGC, the others matched where they overlap (default since 2026-12-25 evening; active after the next restart). Measured after the reboot, 13E H 11950-12150 MHz, `le-dvbs sweep --no-list 0130 H 11950-12150`:
 
 | level | step at 12050 MHz | step at 12100 MHz | sweep |
 |---|---|---|---|
 | 0 | 6.2 dB | 9.1 dB | 21.1 s (false carriers are tried) |
 | 1 | none | 2.5 dB | 12.8 s |
 | 2 | < 0.8 dB | < 0.8 dB | 13.1 s |
+
+Level 2 does not drift: 13E H 11700-12750 MHz (21 segments), difference to level 1 14.8 dB at the first and 15.4 dB at the last
+segment, 18 of 18 carriers at both levels. The constant 14 dB was the missing AGC value of the first segment, now added.
 
 Normal reception: ZDF HD lock 283 ms, quiet kernel log. A clean build for a kernel that does not run needs `make -j1`.
 
