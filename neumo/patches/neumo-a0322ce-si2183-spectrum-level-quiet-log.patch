@@ -97,7 +97,7 @@ index a8e9911..f8d9cba 100644
  				return err;
  			}
 diff --git a/neumo/frontends/si2183_blindscan.c b/neumo/frontends/si2183_blindscan.c
-index 6c4641d..80abb55 100644
+index 6c4641d..f06cb6d 100644
 --- a/neumo/frontends/si2183_blindscan.c
 +++ b/neumo/frontends/si2183_blindscan.c
 @@ -19,12 +19,13 @@
@@ -169,7 +169,7 @@ index 6c4641d..80abb55 100644
  				 }
  				 bs->seek_freq = scan_status->rf_freq;
  				 state->demod_tuned_freq= bs->seek_freq;
-@@ -1119,6 +1120,40 @@ static int si2183_get_spectrum_scan_fft_one_band(struct neumo_dvb_frontend *fe,
+@@ -1119,6 +1120,42 @@ static int si2183_get_spectrum_scan_fft_one_band(struct neumo_dvb_frontend *fe,
  	return idx;
  }
  
@@ -190,6 +190,8 @@ index 6c4641d..80abb55 100644
 +		return agc + 40000; //-40dBm is about the usual level, so that the numbers stay in the same range
 +	if (si2183_spectrum_level != 2)
 +		return 0;
++	if (prev_num == 0)
++		return agc + 40000; //the first segment gives the scale, the others follow it
 +	for (i = 0; i < num; ++i) {
 +		while (j < prev_num && prev_freq[j] + 52 < freq[i])
 +			++j;
@@ -210,7 +212,7 @@ index 6c4641d..80abb55 100644
  int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
  													struct dtv_fe_spectrum* s,
  													unsigned int *delay, enum fe_status *status)
-@@ -1143,9 +1178,14 @@ int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
+@@ -1143,9 +1180,14 @@ int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
  								 p->delivery_system == SYS_DVBS2 ||
  								 p->delivery_system == SYS_DSS);
  	int max_fft_size = 1024;
@@ -227,7 +229,7 @@ index 6c4641d..80abb55 100644
  	vprintk("START=%d END=%d", start_frequency, end_frequency);
  	ss->spectrum_max_len = num_freq;
  	ss->spectrum_len = 0;
-@@ -1158,19 +1198,25 @@ int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
+@@ -1158,19 +1200,25 @@ int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
  	}
  
  
@@ -259,7 +261,7 @@ index 6c4641d..80abb55 100644
  	while (scan_status->buz == Si2183_SCAN_STATUS_RESPONSE_BUZ_BUSY) {
  		if ((count% 20==19) && (kthread_should_stop() || neumo_dvb_frontend_task_should_stop(fe))) {
  			goto _exit;
-@@ -1268,6 +1314,8 @@ int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
+@@ -1268,6 +1316,8 @@ int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
  								 scan_status->symb_rate == 9 ? "trylock": "other");
  				 num_samples = si2183_get_spectrum_scan_fft_one_band(fe, temp_freq, temp_rf_level,
  																								 max_fft_size, p->frequency);
@@ -268,7 +270,7 @@ index 6c4641d..80abb55 100644
  				 for(i=0; i< num_samples; ++i) {
  					 if (temp_freq[i] >= p->frequency +25000) {
  						 break;
-@@ -1276,7 +1324,7 @@ int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
+@@ -1276,7 +1326,7 @@ int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
  						 continue;
  					 if(ss->spectrum_len < ss->spectrum_max_len) {
  						 ss->freq[ss->spectrum_len] = temp_freq[i];
@@ -277,7 +279,7 @@ index 6c4641d..80abb55 100644
  						 ss->spectrum_len++;
  					 } else {
  						 dprintk("Insufficient room: i=%d", i);
-@@ -1284,6 +1332,10 @@ int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
+@@ -1284,6 +1334,10 @@ int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
  
  				 }
  
@@ -288,7 +290,7 @@ index 6c4641d..80abb55 100644
  				 start_frequency = (ss->spectrum_len>=1) ?(ss->freq[ss->spectrum_len-1] + resolution) :
  					 (start_frequency+50000);
  				 vprintk("debug done: num_samples=%d next_start=%d", num_samples, start_frequency);
-@@ -1299,7 +1351,7 @@ int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
+@@ -1299,7 +1353,7 @@ int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
  						 vprintk("count=%d", count);
  					 }
  				 }
@@ -297,7 +299,7 @@ index 6c4641d..80abb55 100644
  				 if(si2183_scan_action(client, bs->action, bs->seek_freq)) {
  					 dprintk("Scan action failed");
  					 goto _exit;
-@@ -1327,8 +1379,12 @@ int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
+@@ -1327,8 +1381,12 @@ int si2183_spectrum_start(struct neumo_dvb_frontend *fe,
  
   _exit:
  	 *status = FE_HAS_SIGNAL|FE_HAS_CARRIER|FE_HAS_VITERBI|FE_HAS_SYNC|FE_HAS_LOCK;
@@ -312,7 +314,7 @@ index 6c4641d..80abb55 100644
  }
  
  
-@@ -1538,10 +1594,10 @@ int blind_tune(struct neumo_dvb_frontend *fe)
+@@ -1538,10 +1596,10 @@ int blind_tune(struct neumo_dvb_frontend *fe)
  	if(delta<0)
  		delta = -delta;
  	need_retune = (delta > 2000);
@@ -326,16 +328,16 @@ index 6c4641d..80abb55 100644
  			fe->ops.tuner_ops.set_bandwidth(fe, bw);
  	}
 diff --git a/neumo/frontends/si2183_drv.c b/neumo/frontends/si2183_drv.c
-index 8380a90..bc573e1 100644
+index 3684b46..2ec5b8c 100644
 --- a/neumo/frontends/si2183_drv.c
 +++ b/neumo/frontends/si2183_drv.c
 @@ -23,13 +23,16 @@
  int si2183_verbose=0;
  module_param(si2183_verbose, int, 0644);
  MODULE_PARM_DESC(si2183_verbose, "verbose debugging");
-+int si2183_spectrum_level=1;
++int si2183_spectrum_level=2;
 +module_param(si2183_spectrum_level, int, 0644);
-+MODULE_PARM_DESC(si2183_spectrum_level, "levels of the 50MHz segments of a spectrum: 0: as measured after the AGC, 1: corrected by the AGC (default), 2: matched where segments overlap");
++MODULE_PARM_DESC(si2183_spectrum_level, "levels of the 50MHz segments of a spectrum: 0: as measured after the AGC, 1: corrected by the AGC, 2: the first one corrected by the AGC, the others matched where segments overlap (default)");
  
  
  #define dprintk(fmt, arg...)																					\
@@ -374,6 +376,45 @@ index 8380a90..bc573e1 100644
  					p->delivery_system, p->modulation, p->frequency,
  					p->bandwidth_hz, p->symbol_rate, p->inversion,
  					p->stream_id);
+@@ -1053,6 +1056,9 @@ int si2183_set_frontend(struct neumo_dvb_frontend *fe)
+ 	return ret;
+ }
+ 
++/* Wait after POWER_DOWN before the next power-up: 60 ms was always enough, 100 ms leaves room. */
++#define SI2183_WAKE_GUARD_MS 100
++
+ static int si2183_init(struct neumo_dvb_frontend *fe)
+ {
+ 	struct i2c_client *client = fe->demodulator_priv;
+@@ -1075,6 +1081,19 @@ static int si2183_init(struct neumo_dvb_frontend *fe)
+ 	c->cnr.len = 1;
+ 	c->cnr.stat[0].scale = FE_SCALE_DECIBEL;
+ 
++	/*
++	 * The chip ignores the power-up sent within a few ms of POWER_DOWN: the resume below then never
++	 * reports CTS and times out (-110), and every later command (set_tone) fails too. TBS 5590,
++	 * kernel log 2026-12-19: 6 of 7 reopens 0.3-1.3 ms after si2183_sleep failed, 11 of 11 after
++	 * 60 ms or more worked. A closed tuner is reopened at once when a player hands it to a scan.
++	 */
++	if (state->powered_down) {
++		unsigned long ready = state->powered_down_at + msecs_to_jiffies(SI2183_WAKE_GUARD_MS);
++		if (time_before(jiffies, ready))
++			msleep(jiffies_to_msecs(ready - jiffies) + 1);
++		state->powered_down = false;
++	}
++
+ 	/* initialize */
+ 	memcpy(cmd.args, "\xc0\x12\x00\x0c\x00\x0d\x16\x00\x00\x00\x00\x00\x00", 13);
+ 	if(state->start_clk_mode == 1){
+@@ -1298,6 +1317,8 @@ static int si2183_sleep(struct neumo_dvb_frontend *fe)
+ 	ret = si2183_cmd_execute(client, &cmd);
+ 	if (ret)
+ 		goto err;
++	state->powered_down_at = jiffies;
++	state->powered_down = true;
+ 
+ 	return 0;
+  err:
 diff --git a/neumo/tuners/av201x.c b/neumo/tuners/av201x.c
 index e2374df..463f545 100644
 --- a/neumo/tuners/av201x.c
