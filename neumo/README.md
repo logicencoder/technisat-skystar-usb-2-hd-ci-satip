@@ -42,17 +42,20 @@ the POWER_DOWN, `si2183_init` waits until 100 ms have passed since it before the
 the next reboot. Check after the reboot: `cat /sys/module/si2183/srcversion` shows ADD0CB..., the play-then-scan
 sequence above gives 0 lines `set_tone failed=-110` in `journalctl -k`.
 
-## Open driver issue: si2183 spectrum segments are not levelled (TBS 5590, 2026-12-19)
+## Fixed: si2183 spectrum segments are levelled (TBS 5590, 2026-12-25)
 
-`si2183_spectrum_get` builds the spectrum from 50 MHz FFT segments (±25 MHz around each firmware tuning,
-`si2183_get_spectrum_scan_fft_one_band`). Each level is the raw FFT power (`read_data/0x6400 - 26605`), with no
-correction for the RF AGC the firmware chose for that segment, so one segment can sit several dB above its neighbours.
-Hot Bird 13E H: with segments on the 12000 + 50n grid the segment 12050.9-12100.9 MHz reads -48.0 dB against
--53.9 / -56.9 dB beside it, steps of +5.9 / -8.4 dB within one bin (two runs, identical). With the range starting
-at 12025 the same 12075 MHz reads -55.2 dB, the noise floor: it is not a carrier. Le DVBS Viewer then tries two
-blind tunes there (no lock, 2 x 4 s). Fix (needs a module rebuild and a reboot, operator's OK): read the AGC
-(command 0x8a, as `si2183_signal_power_dbm`) per segment and add it to that segment's levels, or hold the AGC fixed
-during the spectrum scan. Criterion: on the 12000 grid no step above 2 dB at a segment edge outside carriers.
+`si2183_spectrum_get` joins 50 MHz FFT segments that are measured after the tuner's AGC, so an empty segment stood several
+dB above its neighbours and looked like a carrier. Patch `patches/neumo-a0322ce-si2183-spectrum-level-quiet-log.patch`
+(srcversion si2183 `AF5338C0F85C83E480C5034`), parameter `si2183_spectrum_level`: 0 as before, 1 corrected by the AGC (default),
+2 matched where the segments overlap. Measured after the reboot, 13E H 11950-12150 MHz, `le-dvbs sweep --no-list 0130 H 11950-12150`:
+
+| level | step at 12050 MHz | step at 12100 MHz | sweep |
+|---|---|---|---|
+| 0 | 6.2 dB | 9.1 dB | 21.1 s (false carriers are tried) |
+| 1 | none | 2.5 dB | 12.8 s |
+| 2 | < 0.8 dB | < 0.8 dB | 13.1 s |
+
+Normal reception: ZDF HD lock 283 ms, quiet kernel log. A clean build for a kernel that does not run needs `make -j1`.
 
 ## Driver behaviour: a blind search holds the frontend semaphore (TBS 5590, 2026-12-19)
 
