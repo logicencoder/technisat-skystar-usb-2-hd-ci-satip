@@ -1,0 +1,297 @@
+--- a/neumo/dvb-usb/tbs5590.c
++++ b/neumo/dvb-usb/tbs5590.c
+@@ -61,7 +61,8 @@
+ 	unsigned int pipe = (flags == TBS5590_READ_MSG) ?
+ 			usb_rcvctrlpipe(dev, 0) : usb_sndctrlpipe(dev, 0);
+ 	u8 request_type = (flags == TBS5590_READ_MSG) ? USB_DIR_IN : USB_DIR_OUT;
+-	u8buf = kmalloc(len, GFP_KERNEL);
++	/* Zeroed: a failed or short read must give zeros, not old memory. */
++	u8buf = kzalloc(len, GFP_KERNEL);
+ 	if (!u8buf)
+ 		return -ENOMEM;
+ 
+@@ -133,80 +134,79 @@
+ 	return num;
+ }
+ 
+-static int ecp3_read(struct i2c_adapter *adap,unsigned char chipaddr,u16 regAddr,
+-							unsigned char num,unsigned char *buf)
++/*
++ * The FPGA has one address pointer for all its registers: set the address, move the data, set the flag. The
++ * steps of two callers must never mix, so i2c_mutex is held over a whole read-change-write (ecp3_change).
++ */
++static int ecp3_send(struct neumo_dvb_usb_device *d, u8 *msg, int len)
+ {
+-	struct neumo_dvb_usb_device *d = i2c_get_adapdata(adap);
+-
+-	unsigned char reg[2]={(regAddr>>8)&0xff,regAddr&0xff};
+-	unsigned char tmp[8];
++	int ret = tbs5590_op_rw(d->udev, 0x80, 0, 0, msg, len, TBS5590_WRITE_MSG);
+ 
+-	tmp[0] = 2+2;   //lenth
+-	tmp[1] = chipaddr; //chipaddr
+-	tmp[2] = 0x6  ;    //ecp3 register addr
+-	tmp[3] = reg[0];
+-	tmp[4] = reg[1];
+-	tbs5590_op_rw(d->udev, 0x80, 0, 0,
+-		tmp, 5, TBS5590_WRITE_MSG);
++	return ret < 0 ? ret : 0;
++}
+ 
+-	tmp[0] = 1+2;   //lenth
+-	tmp[1] = chipaddr; //chipaddr
+-	tmp[2] = 0x3 ;     //ecp3 register addr
+-	tmp[3] = 0x88;    //read flag
+-	tbs5590_op_rw(d->udev, 0x80, 0, 0,
+-		tmp, 4, TBS5590_WRITE_MSG);
++static int ecp3_address(struct neumo_dvb_usb_device *d, u16 reg)
++{
++	u8 msg[5] = { 2 + 2, ecp3_addr, 0x6, reg >> 8, reg & 0xff };
+ 
+-//	read	
+-	tmp[0] = num;//lenth
+-	tmp[1] = chipaddr;//demod addr
+-	//register
+-	tmp[2] = 0x8;
+-	
+-	tbs5590_op_rw(d->udev, 0x90, 0, 0,
+-				tmp, 3, TBS5590_WRITE_MSG);
+-	//msleep(5);
+-	tbs5590_op_rw(d->udev, 0x91, 0, 0,
+-				buf, tmp[0], TBS5590_READ_MSG);
++	return ecp3_send(d, msg, sizeof(msg));
++}
+ 
++static int ecp3_flag(struct neumo_dvb_usb_device *d, u8 flag)
++{
++	u8 msg[4] = { 1 + 2, ecp3_addr, 0x3, flag };
+ 
+-	return 0;
++	return ecp3_send(d, msg, sizeof(msg));
+ }
+ 
+-static int ecp3_write(struct i2c_adapter *adap,unsigned char chipaddr,u16 regAddr,
+-							unsigned char num,unsigned char *buf)
++static int ecp3_read(struct neumo_dvb_usb_device *d, u16 reg, u8 *buf)
+ {
+-	struct neumo_dvb_usb_device *d = i2c_get_adapdata(adap);
+-	int i;
+-	unsigned char reg[2]={(regAddr>>8)&0xff,regAddr&0xff};
+-	unsigned char tmp[12];
+-
+-	tmp[0] = 2+2;   //lenth
+-	tmp[1] = chipaddr; //chipaddr
+-	tmp[2] = 0x6 ;     //ecp3 register addr
+-	tmp[3] = reg[0];
+-	tmp[4] = reg[1];
+-	tbs5590_op_rw(d->udev, 0x80, 0, 0,
+-		tmp, 5, TBS5590_WRITE_MSG);
++	u8 msg[3] = { 8, ecp3_addr, 0x8 };
++	int ret = ecp3_address(d, reg);
+ 
++	if (!ret)
++		ret = ecp3_flag(d, 0x88);	/* read */
++	if (ret)
++		return ret;
++	ret = tbs5590_op_rw(d->udev, 0x90, 0, 0, msg, 3, TBS5590_WRITE_MSG);
++	if (ret < 0)
++		return ret;
++	ret = tbs5590_op_rw(d->udev, 0x91, 0, 0, buf, 8, TBS5590_READ_MSG);
++	return ret < 0 ? ret : 0;
++}
+ 
+-	tmp[0] = num+2;   //lenth
+-	tmp[1] = chipaddr; //chipaddr
+-	tmp[2] = 0x8 ;     //ecp3 register addr
+-	for(i=0; i<num;i++)
+-	{
+-	 tmp[3+i]=buf[i];
+-	}
+-	tbs5590_op_rw(d->udev, 0x80, 0, 0,
+-		tmp, tmp[0]+3 , TBS5590_WRITE_MSG);	
++static int ecp3_write(struct neumo_dvb_usb_device *d, u16 reg, const u8 *buf)
++{
++	/* The length sent (13) is the one the firmware always got; the last two bytes are padding. */
++	u8 msg[13] = { 8 + 2, ecp3_addr, 0x8 };
++	int ret = ecp3_address(d, reg);
++
++	if (ret)
++		return ret;
++	memcpy(msg + 3, buf, 8);
++	ret = ecp3_send(d, msg, sizeof(msg));
++	return ret ? ret : ecp3_flag(d, 0x80);	/* write */
++}
+ 
+-	tmp[0] = 1+2;   //lenth
+-	tmp[1] = chipaddr; //chipaddr
+-	tmp[2] = 0x3 ;     //ecp3 register addr
+-	tmp[3] = 0x80;    //write flag
+-	tbs5590_op_rw(d->udev, 0x80, 0, 0,
+-		tmp, 4, TBS5590_WRITE_MSG);
++/* Changes the bits of mask in one or two bytes of a register; after a failed read nothing is written. */
++static int ecp3_change(struct i2c_adapter *adap, u16 reg, int byte, u8 mask, u8 bits,
++			int byte2, u8 mask2, u8 bits2)
++{
++	struct neumo_dvb_usb_device *d = i2c_get_adapdata(adap);
++	u8 buf[8] = { 0 };
++	int ret;
+ 
+-	return 0;
++	mutex_lock(&d->i2c_mutex);
++	ret = ecp3_read(d, ecp3_base_addr + reg, buf);
++	if (!ret) {
++		buf[byte] = (buf[byte] & ~mask) | bits;
++		buf[byte2] = (buf[byte2] & ~mask2) | bits2;
++		ret = ecp3_write(d, ecp3_base_addr + reg, buf);
++	}
++	mutex_unlock(&d->i2c_mutex);
++	if (ret)
++		pr_err_ratelimited("tbs5590: register 0x%02x not changed, error %d\n", reg, ret);
++	return ret;
+ }
+ static u32 tbs5590_i2c_func(struct i2c_adapter *adapter)
+ {
+@@ -223,91 +223,57 @@
+ {
+ 	struct neumo_dvb_usb_adapter *udev_adap =
+ 		(struct neumo_dvb_usb_adapter *)(fe->dvb->priv);
+-	unsigned char iobuffer[8];
+-	
+-	ecp3_read(&udev_adap->dev->i2c_adap,ecp3_addr,(ecp3_base_addr+ecp3_lnb),8,iobuffer);
+-	switch(voltage){
+-	     case SEC_VOLTAGE_OFF:
+-		 		iobuffer[2] = (iobuffer[2]&0xfe)|0x1;
+-		 	break;
+-		 case SEC_VOLTAGE_13:
+-		 		iobuffer[2] = iobuffer[2]&0xfe;
+-				iobuffer[1] = iobuffer[1]&0xfe;
+-		 	break;
+-		 case SEC_VOLTAGE_18:
+-		 		iobuffer[2] = iobuffer[2]&0xfe;
+-				iobuffer[1] = (iobuffer[1]&0xfe)|0x1;
+-		 	break;
+-		default:
+-			return -EINVAL;
+-	}
++	struct i2c_adapter *i2c = &udev_adap->dev->i2c_adap;
+ 
+-	ecp3_write(&udev_adap->dev->i2c_adap,ecp3_addr,(ecp3_base_addr+ecp3_lnb),8,iobuffer);
+-	
+-	return 0;
++	/* Byte 2 bit 0: LNB power off; byte 1 bit 0: 18 V. */
++	switch (voltage) {
++	case SEC_VOLTAGE_OFF:
++		return ecp3_change(i2c, ecp3_lnb, 2, 1, 1, 2, 0, 0);
++	case SEC_VOLTAGE_13:
++		return ecp3_change(i2c, ecp3_lnb, 2, 1, 0, 1, 1, 0);
++	case SEC_VOLTAGE_18:
++		return ecp3_change(i2c, ecp3_lnb, 2, 1, 0, 1, 1, 1);
++	default:
++		return -EINVAL;
++	}
+ }
+ 
+ static void tbs5590_RF_ctrl(struct i2c_adapter *i2c,u8 rf_in,u8 flag)
+ {
+-	unsigned char iobuffer[8];
+-	
+-	ecp3_read(i2c,ecp3_addr,(ecp3_base_addr+ecp3_rfctrl),8,iobuffer);
+-	
+-	if(flag)
+-		iobuffer[0] = (iobuffer[0]&0xfe)|0x1;
+-	else
+-		iobuffer[0] = iobuffer[0]&0xfe;
+-	
+-	ecp3_write(i2c,ecp3_addr,(ecp3_base_addr+ecp3_rfctrl),8,iobuffer);
+-
+-	return ;
++	ecp3_change(i2c, ecp3_rfctrl, 0, 1, flag ? 1 : 0, 0, 0, 0);
+ }
++
+ static void tbs5590_TS_ctrl(struct i2c_adapter*i2c,u8 flag)
+ {
+-	unsigned char iobuffer[8];
+-	
+-	ecp3_read(i2c,ecp3_addr,(ecp3_base_addr+ecp3_tsctrl),8,iobuffer);
+-	
+-	if(flag)
+-		iobuffer[2] = (iobuffer[2]&0xfe)|0x1;
+-	else
+-		iobuffer[2] = iobuffer[2]&0xfe;
+-	
+-	ecp3_write(i2c,ecp3_addr,(ecp3_base_addr+ecp3_tsctrl),8,iobuffer);
+-
+-	return ;
+-
++	ecp3_change(i2c, ecp3_tsctrl, 2, 1, flag ? 1 : 0, 2, 0, 0);
+ }
++
+ static void tbs5590_LED_ctrl(struct i2c_adapter*i2c,u8 flag)
+ {
+-	unsigned char iobuffer[8];
+-	
+-	ecp3_read(i2c,ecp3_addr,(ecp3_base_addr+ecp3_ledctrl),8,iobuffer);
+-	switch(flag){
+-		default:
+-		case 2:
+-			iobuffer[0] = (iobuffer[0]&0xE0)|0x1;
+-			break;
+-		case 1:
+-			iobuffer[0] = (iobuffer[0]&0xE0)|0x4;
+-			break;
+-		case 4:
+-		case 6:
+-		case 7:
+-			iobuffer[0] = (iobuffer[0]&0xE0)|0x2;
+-			break;
+-		case 5:
+-			iobuffer[0] = (iobuffer[0]&0xE0)|0x8;
+-			break;
+-		case 8:
+-			iobuffer[0] = (iobuffer[0]&0xE0)|0x10;
+-			break;
++	u8 led;
+ 
++	switch (flag) {
++	case 1:
++		led = 0x4;
++		break;
++	case 4:
++	case 6:
++	case 7:
++		led = 0x2;
++		break;
++	case 5:
++		led = 0x8;
++		break;
++	case 8:
++		led = 0x10;
++		break;
++	default:
++		led = 0x1;
++		break;
+ 	}
+-	ecp3_write(i2c,ecp3_addr,(ecp3_base_addr+ecp3_ledctrl),8,iobuffer);
+-
+-	return ;
++	ecp3_change(i2c, ecp3_ledctrl, 0, 0x1f, led, 0, 0, 0);
+ }
++
+ static int tbs5590_read_mac_address(struct neumo_dvb_usb_device *d, u8 mac[6])
+ {
+ 	int i,ret;
+@@ -492,7 +458,13 @@
+ 					buf, 2, TBS5590_WRITE_MSG);
+ 		
+ 		adap->fe_adap[0].fe2->ops.set_voltage = tbs5590_set_voltage;
+-		
++
++		/*
++		 * fe2 is a copy of fe, so both carry si2183_release and neumo_dvb_frontend_detach gives one
++		 * reference back for each. Without this second one the count ended at -1 after an unplug and
++		 * try_module_get above refused the card until the next boot.
++		 */
++		__module_get(client_demod->dev.driver->owner);
+ 	}
+ 
+ 	}

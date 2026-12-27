@@ -60,6 +60,24 @@ segment, 18 of 18 carriers at both levels. The constant 14 dB was the missing AG
 
 Normal reception: ZDF HD lock 283 ms, quiet kernel log. A clean build for a kernel that does not run needs `make -j1`.
 
+## Fixed: the card was gone after an unplug; register writes unchecked (TBS 5590, 2026-12-27)
+
+Patch `patches/neumo-a0322ce-tbs5590-replug-lnb.patch`, test `python3 neumo/tests/tbs5590_test.py PATH/tbs5590.c` (no
+hardware; 6 of its 10 lines fail on the old source).
+
+- Unplugged while the PC runs and plugged in again, the chip answered ("Si2183 successfully attached"), then "no
+  frontend was attached". `/sys/module/si2183/refcnt` was -1: both frontends give a reference of si2183 back at a
+  disconnect, the attach took only one, so `try_module_get` refused it until the next boot. Now it takes two.
+  **Never `rmmod si2183` while the count is -1**; only a reboot clears it.
+- LNB voltage, RF input, TS and LED registers: read, changed and written without the lock and without looking at
+  errors; after a failed read old memory was written into the FPGA. Now one lock over the whole change, nothing is
+  written after a failed read, the error is returned and logged ("tbs5590: register 0x.. not changed").
+- `ecp3_write` read one byte past its buffer at every write.
+
+Installed 2026-12-27, srcversion tbs5590 `260E745C9498B0EC3B9CD70`, active after the next reboot. Not proven: that this
+was the cause of the silent LNB of 12:59:45. Check after the reboot: refcnt of si2183 is not negative, the frontend
+returns after an unplug.
+
 ## Driver behaviour: a blind search holds the frontend semaphore (TBS 5590, 2026-12-19)
 
 During a blind search (`DTV_ALGORITHM` blind) the neumo frontend thread holds `fepriv->sem`, and when nothing
