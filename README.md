@@ -2,6 +2,8 @@
 
 > **Card:** **TechniSat SkyStar USB 2 HD CI** · USB **`14f7:0001`**
 
+The Windows drivers for this card stopped at Windows 7, there were none for Windows 11, and plugging it into USB 3 crashed the machine with a blue screen. I did not want to throw the hardware away, so I tried to make it usable another way. Then I found that the Linux drivers were wrong too and never locked DVB-S2, so I fixed that as well, and the card is rescued and back in use.
+
 Stock Linux driver is **broken for DVB-S2** on this card — with the **patched `stb0899`** (DVB-S2 + **signal scale** + **SNR calibration**) the card is **fully functional**. You do **not** need to discard it.
 
 This is **not** the stock Ubuntu kernel driver. The repo ships **one out-of-tree module** with **three fixes** on top of the community DVB-S2 patch (DVB-S2 lock, signal scale, SNR calibration).
