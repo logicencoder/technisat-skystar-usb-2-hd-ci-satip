@@ -34,7 +34,7 @@ curl -s http://SERVER_IP:8080/ | head -5
 Firewall (if enabled):
 
 ```bash
-# allow Sat>IP from your LAN
+# allow Sat>IP from your LAN (192.0.2.0/24 is an example, put your own network here)
 sudo ufw allow from 192.0.2.0/24 to any port 8554
 sudo ufw allow from 192.0.2.0/24 to any port 8080
 ```
