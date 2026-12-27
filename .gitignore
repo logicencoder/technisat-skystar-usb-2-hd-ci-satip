@@ -1,5 +1,5 @@
 # Secrets
-*.secret
+*secret*
 *.secret
 .env
 
