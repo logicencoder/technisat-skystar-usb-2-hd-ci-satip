@@ -1,5 +1,5 @@
 #!/bin/bash
-# Before minisatip: free the sat tuner (docker/le_hscr holds it otherwise).
+# Before minisatip: free the sat tuner when another container holds it (TUNER_HOLD_DOCKER).
 set -euo pipefail
 source "$(dirname "$0")/lib/common.sh"
 
